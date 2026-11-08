@@ -50,3 +50,6 @@ coverage.xml
 .idea/
 .DS_Store
 Thumbs.db
+
+# Node
+node_modules/

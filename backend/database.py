@@ -158,7 +158,7 @@ class AuditStore:
     def __init__(self) -> None:
         self._client: Any = None
         self._db: Any = None
-        self._memory: Dict[str, List[Dict[str, Any]]] = {AUDIT_LOGS: [], TELEMETRY_SNAPSHOTS: []}
+        self._memory: Dict[str, List[Dict[str, Any]]] = {AUDIT_LOGS: []}
         self._connected = False
 
     @property
@@ -201,6 +201,8 @@ class AuditStore:
         # Percentiles sort by latency; the index keeps that off an in-memory sort.
         await db[AUDIT_LOGS].create_index("latency_ms")
         ttl = audit_retention_seconds()
+        # telemetry_snapshots is no longer written; the TTL stays so documents
+        # written by earlier versions still age out.
         for name in (AUDIT_LOGS, TELEMETRY_SNAPSHOTS):
             try:
                 await db[name].create_index(CREATED_AT, expireAfterSeconds=ttl)
@@ -330,20 +332,5 @@ class AuditStore:
 
         return await at_rank(50), await at_rank(99)
 
-    async def insert_telemetry_snapshot(self, snapshot: Dict[str, Any]) -> None:
-        await self.connect()
-        if self._db is not None:
-            try:
-                await self._db[TELEMETRY_SNAPSHOTS].insert_one(_with_created_at(snapshot))
-                return
-            except Exception as exc:  # noqa: BLE001
-                logger.error("Failed to write telemetry snapshot to MongoDB (%s).", exc)
-        self._memory[TELEMETRY_SNAPSHOTS].append(_with_created_at(snapshot))
-        self._prune_memory(TELEMETRY_SNAPSHOTS)
-
 
 audit_store = AuditStore()
-
-
-def get_audit_store() -> AuditStore:
-    return audit_store

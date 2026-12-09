@@ -107,8 +107,9 @@ def served_over_https(request: Request) -> bool:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Pre-warm: parse the Colang config and build LLMRails once at startup.
-    app.state.rails = get_rails()
+    # Pre-warm: parse the Colang config and build LLMRails once at startup;
+    # /health reports ready only after this has succeeded.
+    get_rails()
     if configured_admin_key() is None:
         print(
             "[NeMo-Shield] WARNING: ADMIN_API_KEY is unset or uses the legacy default; "

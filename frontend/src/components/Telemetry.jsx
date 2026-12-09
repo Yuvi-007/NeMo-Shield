@@ -3,7 +3,9 @@ import { getTelemetry, onAdminKeyChange } from '../services/api'
 import AdminErrorBanner from './AdminErrorBanner'
 import RailBreakdown from './RailBreakdown'
 
-// OWASP Top 10 for LLM Applications (2025). `covered` marks categories an active rail reports on.
+// OWASP Top 10 for LLM Applications (2025). `covered` mirrors the README controls matrix:
+// every category marked Partial there (LLM01, LLM02, LLM07, LLM10) has an active control.
+// tests/test_api.py fails if the two disagree.
 const OWASP_TOP_10 = [
   { id: 'LLM01', name: 'Prompt Injection', covered: true },
   { id: 'LLM02', name: 'Sensitive Information Disclosure', covered: true },
@@ -11,10 +13,10 @@ const OWASP_TOP_10 = [
   { id: 'LLM04', name: 'Data and Model Poisoning', covered: false },
   { id: 'LLM05', name: 'Improper Output Handling', covered: false },
   { id: 'LLM06', name: 'Excessive Agency', covered: false },
-  { id: 'LLM07', name: 'System Prompt Leakage', covered: false },
+  { id: 'LLM07', name: 'System Prompt Leakage', covered: true },
   { id: 'LLM08', name: 'Vector and Embedding Weaknesses', covered: false },
   { id: 'LLM09', name: 'Misinformation', covered: false },
-  { id: 'LLM10', name: 'Unbounded Consumption', covered: false },
+  { id: 'LLM10', name: 'Unbounded Consumption', covered: true },
 ]
 
 const LIVE_INTERVAL_MS = 15000

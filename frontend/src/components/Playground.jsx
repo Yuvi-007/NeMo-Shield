@@ -109,9 +109,10 @@ export default function Playground() {
     setError(null)
     try {
       if (mode === 'compare') {
-        // The chat call supplies the authoritative verdict and is written to the audit ledger;
-        // the A/B call supplies the unguarded baseline and the rail overhead.
-        const [ab, chat] = await Promise.all([runABTest(text), sendChat(text)])
+        // One request: the A/B endpoint returns the unguarded mock baseline and the full,
+        // audited guarded result, so the model runs once and the ledger gets one record.
+        const ab = await runABTest(text)
+        const chat = ab.guarded
         setResult({ mode, prompt: text, ab, chat })
         record(chat)
       } else {

@@ -182,8 +182,14 @@ export async function sendChat(prompt, { messages, sessionId } = {}) {
 
 export async function runABTest(prompt) {
   const { data } = await client.post('/guard/ab-test', { prompt })
-  requireShape(data, '/guard/ab-test', { unguarded_reply: 'string', guarded_reply: 'string' })
-  return { ...data, latency_delta_ms: num(data.latency_delta_ms), intervened: Boolean(data.intervened) }
+  requireShape(data, '/guard/ab-test', { unguarded_reply: 'string', guarded_reply: 'string', guarded: 'object' })
+  return {
+    ...data,
+    // The audited guarded result, same shape as /guard/chat.
+    guarded: normalizeChat(data.guarded),
+    latency_delta_ms: num(data.latency_delta_ms),
+    intervened: Boolean(data.intervened),
+  }
 }
 
 export async function getTelemetry() {

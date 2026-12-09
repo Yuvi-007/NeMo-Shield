@@ -3,6 +3,7 @@ const PATHS = {
   FAST_PATH: { label: 'Fast-path halt', hint: 'Gateway regex classifier blocked it before Colang ran (<1 ms)', className: 'text-danger-fg ring-danger/30' },
   COLANG_INPUT: { label: 'Colang flow aborted', hint: 'The Colang input rail aborted the dialog flow', className: 'text-danger-fg ring-danger/30' },
   COLANG_OUTPUT: { label: 'Output rail redacted', hint: 'The model answered and the output rail masked PII', className: 'text-warn-fg ring-warn/30' },
+  GATEWAY_OUTPUT: { label: 'Gateway re-mask', hint: 'The output rail let PII through; the gateway safety-net re-mask caught it', className: 'text-warn-fg ring-warn/30' },
   PASSTHROUGH: { label: 'Full Colang pass', hint: 'Input, dialog and output rails ran; nothing changed', className: 'text-fg-3 ring-line-strong' },
 }
 

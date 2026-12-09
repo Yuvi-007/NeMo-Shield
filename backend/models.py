@@ -74,13 +74,15 @@ class RailPath(str, Enum):
 
     FAST_PATH:     gateway classifier blocked it before the Colang runtime ran (<1 ms).
     COLANG_INPUT:  the Colang input rail aborted the turn.
-    COLANG_OUTPUT: the reply went through the model and PII was redacted on the way out.
+    COLANG_OUTPUT: the Colang output rail found and masked PII in the reply.
+    GATEWAY_OUTPUT: the output rail let PII through and the gateway's re-mask caught it.
     PASSTHROUGH:   the full Colang pipeline ran and nothing was changed.
     """
 
     FAST_PATH = "FAST_PATH"
     COLANG_INPUT = "COLANG_INPUT"
     COLANG_OUTPUT = "COLANG_OUTPUT"
+    GATEWAY_OUTPUT = "GATEWAY_OUTPUT"
     PASSTHROUGH = "PASSTHROUGH"
 
 
@@ -90,10 +92,12 @@ class RequestFlag(str, Enum):
     ENCODED_PAYLOAD:    a base64/hex run decoded to text and was rescanned.
     UNCOVERED_LANGUAGE: much of the text is in a script the English-only
                         injection signatures don't cover.
+    INPUT_REDACTED:     PII in the user's turns was masked before the model saw it.
     """
 
     ENCODED_PAYLOAD = "ENCODED_PAYLOAD"
     UNCOVERED_LANGUAGE = "UNCOVERED_LANGUAGE"
+    INPUT_REDACTED = "INPUT_REDACTED"
 
 
 class ChatResponse(BaseModel):

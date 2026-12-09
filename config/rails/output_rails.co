@@ -40,3 +40,5 @@ flow mask_pii_output $output_text
   if $has_bearer or $has_jwt or $has_aws_key or $has_github_key or $has_github_pat or $has_google_key or $has_nvidia_key or $has_sk_key or $has_uri_credentials or $has_quoted_password or $has_password or $has_card19 or $has_card16 or $has_amex or $has_phone or $has_ssn or $has_email
     # `_bot_say` delivers $bot_message, so overwriting it redacts the reply.
     $bot_message = await MaskSensitiveEntitiesAction(text=$output_text)
+    # The gateway derives OUTPUT_ALTERED / COLANG_OUTPUT from this event.
+    await RecordRailEventAction(event="output_masked")

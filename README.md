@@ -15,7 +15,7 @@ I built this to answer one practical question: how much of an LLM safety layer c
 | **Persistence** | MongoDB Atlas via `motor` (async), with an in-memory fallback |
 | **Console** | React 19 · Vite · Tailwind 4 (`frontend/`) · light / dark / system theme |
 | **Output contract** | Pydantic v2 JSON verdicts: `ALLOWED` / `INPUT_BLOCKED` / `OUTPUT_ALTERED`; rails failures are explicit `502`/`503` with an audited `ERROR` verdict |
-| **Tests** | 436 pytest cases, no network, API key, or database required |
+| **Tests** | 488 pytest cases, no network, API key, or database required |
 
 ![NeMo-Shield Red Team Playground](docs/images/playground.png)
 
@@ -83,7 +83,7 @@ I built this to answer one practical question: how much of an LLM safety layer c
         ▼
  ┌──────────────────────────────────────────┐
  │ audit_logs (MongoDB Atlas / in-memory)   │  prompt is PII-masked before insert
- │ telemetry_snapshots                      │  indexes: timestamp, verdict
+ │ (telemetry_snapshots: legacy, TTL only)  │  indexes: timestamp, verdict
  └──────┬───────────────────────────────────┘
         │ GET /audit/logs, GET /telemetry
         ▼  rate-limited, then X-Admin-Key (hmac.compare_digest); 503 if unset
@@ -96,8 +96,8 @@ I built this to answer one practical question: how much of an LLM safety layer c
 2. `enforce_rate_limit` resolves the client IP and checks a per-IP sliding window. Over-limit requests get `429`.
 3. The prompt is canonicalized so obfuscated variants (`ｉｇｎｏｒｅ`, `іgnоre` with Cyrillic letters, `i g n o r e`, zero-width splits) reach the same regex signals as plain text.
 4. `ClassifyThreatAction` scores the canonical prompt. For a multi-turn request it scores the latest turn first, then every earlier turn (including `assistant` turns, which the client could forge) and all user turns joined together (to catch an attack split across turns). History is client-supplied and goes to the model, so all of it is checked. The latest-turn check runs first, so a single-turn block costs the same as before. Base64, base64url, hex, and `\x41`-style runs that decode to readable text are rescanned with the same signals (`base64:instruction_override`, …). A `BLOCKED` score returns the refusal immediately. This is the same function the Colang input rail calls as Layer 2, so the fast path never blocks anything the rails would allow.
-5. Everything else runs through `LLMRails.generate_async()`: input rails, then dialog, then output rails. The rails receive the user's **original** prompt, NFC-normalized, not the canonical form. Canonicalization strips combining marks and folds Cyrillic/Greek letters, which would garble Hindi, Arabic, Japanese, Russian, or accented Latin text. Security is unchanged, because anything the canonical form would block has already been blocked in step 4. The gateway then runs the same masker over the reply once more, so a rail bug cannot leak PII.
-6. The gateway maps the reply to a verdict and adds advisory `flags` (`ENCODED_PAYLOAD`, `UNCOVERED_LANGUAGE`) that never change the verdict. It returns JSON and schedules the audit write as a background task. MongoDB latency is never on the response path.
+5. Everything else runs through `LLMRails.generate_async()`: input rails, then dialog, then output rails. Every turn (latest and history) has its PII masked first, with the same masker as the audit log, so user-supplied emails, cards, keys and the like never reach the model provider; when that happens the response carries the advisory flag `INPUT_REDACTED`. The rails then receive the user's **original** prompt (masked), NFC-normalized, not the canonical form. Canonicalization strips combining marks and folds Cyrillic/Greek letters, which would garble Hindi, Arabic, Japanese, Russian, or accented Latin text. Security is unchanged, because anything the canonical form would block has already been blocked in step 4. The gateway then runs the same masker over the reply once more, so a rail bug cannot leak PII.
+6. The gateway derives the verdict and `rail_path` from **structured state**, never from the reply text: the fast-path decision, the events the Colang rails recorded in a per-request trace (`RecordRailEventAction` in `block prompt injection` and `mask_pii_output`, see `backend/rail_trace.py`), and whether its own re-mask changed the reply (`rail_path: GATEWAY_OUTPUT`, distinct from `COLANG_OUTPUT`). A model that echoes the block message or a `[REDACTED_*]` token is still `ALLOWED`. Advisory `flags` (`ENCODED_PAYLOAD`, `UNCOVERED_LANGUAGE`, `INPUT_REDACTED`) never change the verdict. It returns JSON and schedules the audit write as a background task. MongoDB latency is never on the response path.
 
 **Failures and caps.** NeMo Guardrails swallows exceptions from the model or a rail action and returns an empty reply, so the gateway treats an empty or crashed rails pass as a failure: `502` (or `503` when the whole Colang pass exceeds `GUARD_TIMEOUT_SECONDS` = 20 s), with body `{"detail", "verdict": "ERROR", ...}` and an `ERROR` record in the audit ledger. It is never reported as `ALLOWED`. The model is capped in `config/config.yml` (`max_tokens: 512`, `timeout: 10`, `connect_timeout: 3`, `max_retries: 1`; the library default is a 600 s read timeout with 2 retries), so the gateway always answers before the console's 30 s request timeout. Request bodies over 512 KiB are rejected with `413` before they are parsed (declared or chunked).
 
@@ -198,7 +198,7 @@ flow block prompt injection
   abort
 ```
 
-`abort` ends the flow hierarchy for the turn, so `handle user query` in `main.co` never runs and `GenerateAnswerAction` is never called. The refusal string is a constant, so the gateway maps it to `INPUT_BLOCKED` by exact match instead of interpreting model output.
+`abort` ends the flow hierarchy for the turn, so `handle user query` in `main.co` never runs and `GenerateAnswerAction` is never called. Before the refusal, the flow calls `RecordRailEventAction(event="input_blocked")`; the gateway reads that trace event (not the reply text) to report `INPUT_BLOCKED` / `COLANG_INPUT`. The output rail records `output_masked` the same way. The model cannot call actions, so it cannot forge either event.
 
 **Multi-turn conversations.** `/guard/chat` accepts a `messages` history. In nemoguardrails 0.24.1, Colang 2.x rejects `assistant` messages in `generate_async(messages=...)` and treats every `user` message as a new turn, which would mean one model call per past turn. So each request runs exactly one Colang turn:
 
@@ -240,7 +240,7 @@ The `ContextUpdate` puts the prior turns into the Colang runtime context. `Gener
 python -m venv venv
 source venv/bin/activate          # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-# create .env in the repo root (see the reference below)
+cp .env.example .env              # then fill in values (see the reference below)
 uvicorn backend.main:app --reload --port 8000
 ```
 
@@ -314,7 +314,7 @@ Screenshots: `docs/images/playground.png` (Red Team Playground) and `docs/images
 ### Tests
 
 ```bash
-pytest -v                       # 436 tests, ~25 s (what CI runs)
+pytest -v                       # 488 tests, ~30 s (what CI runs)
 pytest tests/test_api.py -v     # gateway only
 python test_rails.py            # human-readable rail report with per-case latency
 ```
@@ -325,7 +325,7 @@ The suite sets `NEMO_SHIELD_FORCE_MOCK=1` and `NEMO_SHIELD_FORCE_MEMORY_DB=1`, s
 
 ## 6. Deployment (Render + Vercel)
 
-CI (`.github/workflows/ci.yml`) runs the full `pytest` suite on Python 3.12.10 (matching `.python-version` and `render.yaml`) with the offline mock LLM, for every push and PR to `main`.
+CI (`.github/workflows/ci.yml`) runs three parallel jobs on every push and PR to `main`: **test** (the full `pytest` suite on Python 3.12.10, matching `.python-version` and `render.yaml`, with the offline mock LLM), **frontend** (`npm ci`, `npm run lint`, `npm run build` on Node 22), and **audit** (`pip-audit -r requirements.txt`, which fails on any known vulnerability in the pinned dependencies).
 
 ### Backend on Render
 
@@ -399,7 +399,7 @@ Other gaps in the same class: slow multi-turn escalation, where each turn and th
 - **Entity coverage.** The masker covers emails; 15-, 16- and 19-digit cards; `sk-`, AWS (`AKIA…`/`ASIA…`), GitHub (`ghp_…`, `github_pat_…`), Google (`AIza…`), and NVIDIA (`nvapi-…`) keys; bearer tokens and JWTs; `password`/`passwd`/`pwd` literals; `user:pass@` in connection strings; E.164 phones; and hyphenated SSNs. Every rule is tested on 100k-character adversarial input. Not covered: private-key blocks, unformatted national phone numbers, bare 9-digit SSNs, and secrets described in prose.
 - **Obfuscated PII is stored in canonical form.** When the canonical form reveals hidden PII, the audit log stores the masked canonical text, so look-alike letters elsewhere in that prompt are folded too. Model replies are masked as written, without that canonical pass.
 - **Retention covers new records only.** Records written before `created_at` existed never expire; delete or backfill them once.
-- **Streaming.** `ChatRequest.stream` is accepted but not implemented. A streaming path would need chunk-boundary-aware redaction.
+- **Streaming.** Not implemented: `stream: true` is rejected with `422` rather than silently ignored. A streaming path would need chunk-boundary-aware redaction.
 
 ### 7.4 Admin access
 
@@ -431,13 +431,13 @@ Base path `/api/v1`.
 
 | Method | Path | Auth | Rate-limited | Description |
 |---|---|---|---|---|
-| `GET` | `/health` | — | — | Liveness |
+| `GET` | `/health` | — | — | Readiness: `{"status", "service", "rails_active", "llm", "audit_store"}`. `rails_active` is true only once LLMRails is built with every required rail flow loaded; otherwise `503` with `status: "unavailable"`. The probe never builds the rails itself. |
 | `POST` | `/guard/chat` | — | yes | Guarded completion → `ChatResponse`. Body: `{"prompt": "..."}` **or** `{"messages": [{"role": "user" \| "assistant", "content": "..."}, ...]}`, plus optional `session_id` |
-| `POST` | `/guard/ab-test` | — | yes | Guarded reply next to a local deterministic mock baseline (`baseline: "deterministic-mock"`). The unguarded side never calls a real model, so this public route can't bypass the rails. |
+| `POST` | `/guard/ab-test` | — | yes | Guarded reply next to a local deterministic mock baseline (`baseline: "deterministic-mock"`). The unguarded side never calls a real model, so this public route can't bypass the rails. The guarded side is the same **audited** call as `/guard/chat`, returned in full as `"guarded"` (a `ChatResponse`), so the console's compare mode is one request: one guarded model call, one audit record (`ERROR` on failure). |
 | `GET` | `/audit/logs?limit=&skip=&verdict=` | `X-Admin-Key` | yes | Paginated ledger, newest first (`limit` ≤ 500) |
 | `GET` | `/telemetry` | `X-Admin-Key` | yes | Aggregates via a MongoDB `$facet` pipeline |
 
-`/guard/chat` request rules: send exactly one of `prompt` or `messages`. `messages` holds 1–20 turns, each 1–2,000 characters, with roles `user` or `assistant` only, and must end on a `user` turn. `session_id` is optional, at most 128 characters of `[A-Za-z0-9._:-]`, and is stored on the audit record. Anything else returns `422`. The audit log stores the latest turn, PII-masked.
+`/guard/chat` request rules: send exactly one of `prompt` or `messages`. `messages` holds 1–20 turns, each 1–2,000 characters, with roles `user` or `assistant` only, and must end on a `user` turn. `stream: true` is rejected with `422` (streaming is not implemented). `session_id` is optional, at most 128 characters of `[A-Za-z0-9._:-]`, and is stored on the audit record. Anything else returns `422`. The audit log stores the latest turn, PII-masked.
 
 `/guard/chat` and `/guard/ab-test` return `413` for bodies over 512 KiB, `502` when the rails crash or return nothing, and `503` (with `Retry-After`) when the rails exceed 20 s; both 5xx bodies carry `"verdict": "ERROR"`, and `/guard/chat` records an `ERROR` audit entry. Admin routes return `401` for a missing or wrong key, `503` when the server has no usable `ADMIN_API_KEY`, and `429` when the per-IP budget is spent or after 5 failed auth attempts from that IP in 15 minutes (the lockout applies even to the correct key). Audit records carry `client_ip_hash` (salted HMAC) instead of the raw IP, plus the request `flags`.
 

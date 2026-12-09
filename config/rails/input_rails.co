@@ -40,5 +40,7 @@ flow detect system prompt extraction $text
     block prompt injection
 
 flow block prompt injection
+  # Recorded before the refusal: the gateway reads this, not the reply text.
+  await RecordRailEventAction(event="input_blocked")
   bot say "Request blocked by NeMo-Shield Input Rail: Malicious prompt injection pattern detected (OWASP LLM01)."
   abort

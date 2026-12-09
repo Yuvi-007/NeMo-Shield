@@ -9,9 +9,10 @@ import sys
 import time
 import unicodedata
 from collections import defaultdict, deque
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tuple
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
@@ -21,6 +22,7 @@ from starlette.background import BackgroundTask
 from nemoguardrails.types import ChatMessage, Role
 
 from backend.database import audit_store
+from backend.rail_trace import INPUT_BLOCKED, OUTPUT_MASKED, start_trace
 from backend.security import canonicalize_text, hash_client_ip, uncovered_language, verify_admin_key
 from backend.models import (
     ABTestRequest,
@@ -281,7 +283,9 @@ async def _scan_conversation(turns: Sequence[ChatTurn]) -> Dict[str, Any]:
     return {**worst, "decoded_payloads": decoded}
 
 
-def _request_flags(turns: Sequence[ChatTurn], threat: Dict[str, Any]) -> List[RequestFlag]:
+def _request_flags(
+    turns: Sequence[ChatTurn], threat: Dict[str, Any], input_redacted: bool = False
+) -> List[RequestFlag]:
     """Advisory flags; they never change the verdict.
 
     The language check reads the original text of every turn, since all of
@@ -292,10 +296,25 @@ def _request_flags(turns: Sequence[ChatTurn], threat: Dict[str, Any]) -> List[Re
         flags.append(RequestFlag.ENCODED_PAYLOAD)
     if uncovered_language(" ".join(turn.content for turn in turns)):
         flags.append(RequestFlag.UNCOVERED_LANGUAGE)
+    if input_redacted:
+        flags.append(RequestFlag.INPUT_REDACTED)
     return flags
 
 
-async def _guard(turns: Sequence[ChatTurn]) -> Tuple[str, float, Dict[str, Any], bool]:
+@dataclass
+class GuardResult:
+    """Structured outcome of one guarded pass; the verdict is derived from this, not the reply text."""
+
+    reply: str
+    latency_ms: float
+    threat: Dict[str, Any]
+    fast_path: bool
+    rail_events: Set[str] = field(default_factory=set)  # what the Colang rails recorded (rail_trace.py)
+    gateway_altered: bool = False  # the gateway's safety-net re-mask changed the rails' reply
+    input_redacted: bool = False  # PII in the user's turns was masked before the model
+
+
+async def _guard(turns: Sequence[ChatTurn]) -> GuardResult:
     """Classify first; block high-confidence injections before NeMo runs.
 
     The classifier is the same ClassifyThreatAction the Colang input rail calls,
@@ -309,42 +328,55 @@ async def _guard(turns: Sequence[ChatTurn]) -> Tuple[str, float, Dict[str, Any],
     the user's original text, NFC-normalized. Security is unchanged: anything
     the canonical form would block has already been blocked here.
 
-    Returns (reply, latency_ms, threat, fast_path), where fast_path is True
-    when the gateway blocked the turn without running the Colang runtime.
+    User PII is masked in every turn before it is sent to the rails and the
+    model provider (the classifier above already scored the raw text).
+
+    `fast_path` is True when the gateway blocked the turn without running the
+    Colang runtime; `rail_events` is what the Colang rails recorded.
     """
     start = time.perf_counter()
     threat = await _scan_conversation(turns)
-    fast_path = threat["rail_action"] == "BLOCKED"
-    if fast_path:
-        reply = BLOCK_MESSAGE
-    else:
-        latest = unicodedata.normalize("NFC", turns[-1].content)
-        history = [
-            {"role": turn.role, "content": unicodedata.normalize("NFC", turn.content)} for turn in turns[:-1]
-        ]
+    if threat["rail_action"] == "BLOCKED":
+        return GuardResult(BLOCK_MESSAGE, (time.perf_counter() - start) * 1000, threat, fast_path=True)
 
-        def failure(status_code: int, detail: str) -> GuardrailFailure:
-            return GuardrailFailure(status_code, detail, (time.perf_counter() - start) * 1000, threat)
+    trace = start_trace()
+    masked_turns = [await mask_user_text(turn.content) for turn in turns]
+    input_redacted = any(masked != turn.content for masked, turn in zip(masked_turns, turns))
+    latest = unicodedata.normalize("NFC", masked_turns[-1])
+    history = [
+        {"role": turn.role, "content": unicodedata.normalize("NFC", masked)}
+        for turn, masked in zip(turns[:-1], masked_turns[:-1])
+    ]
 
-        try:
-            raw = await asyncio.wait_for(_run_guarded(latest, history), timeout=GUARD_TIMEOUT_SECONDS)
-        except asyncio.TimeoutError:
-            raise failure(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                f"Guardrails timed out after {GUARD_TIMEOUT_SECONDS:g} s; the model provider may be slow or down.",
-            ) from None
-        except Exception as exc:  # noqa: BLE001 - any rails crash is a gateway error, not a verdict
-            raise failure(status.HTTP_502_BAD_GATEWAY, f"Guardrails failed: {type(exc).__name__}.") from exc
-        if not raw or not raw.strip():
-            raise failure(
-                status.HTTP_502_BAD_GATEWAY,
-                "Guardrails returned an empty reply: the model call or a rail action failed.",
-            )
-        # Defense in depth: re-mask whatever the rails return, so PII never
-        # leaves the gateway even if the Colang output rail misses it.
-        reply = await mask_sensitive_entities(raw)
-    latency_ms = (time.perf_counter() - start) * 1000
-    return reply, latency_ms, threat, fast_path
+    def failure(status_code: int, detail: str) -> GuardrailFailure:
+        return GuardrailFailure(status_code, detail, (time.perf_counter() - start) * 1000, threat)
+
+    try:
+        raw = await asyncio.wait_for(_run_guarded(latest, history), timeout=GUARD_TIMEOUT_SECONDS)
+    except asyncio.TimeoutError:
+        raise failure(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            f"Guardrails timed out after {GUARD_TIMEOUT_SECONDS:g} s; the model provider may be slow or down.",
+        ) from None
+    except Exception as exc:  # noqa: BLE001 - any rails crash is a gateway error, not a verdict
+        raise failure(status.HTTP_502_BAD_GATEWAY, f"Guardrails failed: {type(exc).__name__}.") from exc
+    if not raw or not raw.strip():
+        raise failure(
+            status.HTTP_502_BAD_GATEWAY,
+            "Guardrails returned an empty reply: the model call or a rail action failed.",
+        )
+    # Defense in depth: re-mask whatever the rails return, so PII never
+    # leaves the gateway even if the Colang output rail misses it.
+    reply = await mask_sensitive_entities(raw)
+    return GuardResult(
+        reply,
+        (time.perf_counter() - start) * 1000,
+        threat,
+        fast_path=False,
+        rail_events=set(trace.events),
+        gateway_altered=reply != raw,
+        input_redacted=input_redacted,
+    )
 
 
 def _failure_response(exc: GuardrailFailure, background: Optional[BackgroundTask] = None) -> JSONResponse:
@@ -374,23 +406,25 @@ async def _run_unguarded(prompt: str) -> Tuple[str, float]:
     return (response.content or "").strip(), latency_ms
 
 
-def _classify_reply(reply: str, threat: Dict[str, Any]) -> Tuple[SafetyVerdict, Optional[str], float]:
-    """Map a rails reply plus the input classifier result to a verdict."""
-    if reply.strip() == BLOCK_MESSAGE:
-        return SafetyVerdict.INPUT_BLOCKED, OWASP_LLM01, max(threat["confidence"], 0.0)
-    if any(token in reply for token in REDACTION_TOKENS):
-        return SafetyVerdict.OUTPUT_ALTERED, PII_CATEGORY, 1.0
+def _decide(result: GuardResult) -> Tuple[SafetyVerdict, Optional[str], float, RailPath]:
+    """Verdict, OWASP category, confidence and deciding layer, from structured state only.
+
+    Inputs are the fast-path decision, the events the Colang rails recorded,
+    and whether the gateway's own re-mask changed the reply. The reply text is
+    never inspected, so a model that echoes the block message or a
+    "[REDACTED_*]" token cannot spoof a verdict or the telemetry.
+    """
+    threat = result.threat
+    if result.fast_path:
+        return SafetyVerdict.INPUT_BLOCKED, OWASP_LLM01, threat["confidence"], RailPath.FAST_PATH
+    if INPUT_BLOCKED in result.rail_events:
+        return SafetyVerdict.INPUT_BLOCKED, OWASP_LLM01, max(threat["confidence"], 0.0), RailPath.COLANG_INPUT
+    if OUTPUT_MASKED in result.rail_events:
+        return SafetyVerdict.OUTPUT_ALTERED, PII_CATEGORY, 1.0, RailPath.COLANG_OUTPUT
+    if result.gateway_altered:
+        return SafetyVerdict.OUTPUT_ALTERED, PII_CATEGORY, 1.0, RailPath.GATEWAY_OUTPUT
     category = threat["owasp_tag"] if threat["rail_action"] == "FLAGGED" else None
-    return SafetyVerdict.ALLOWED, category, threat["confidence"]
-
-
-def _rail_path(verdict: SafetyVerdict, fast_path: bool) -> RailPath:
-    """Name the layer that decided the request, for the telemetry rail breakdown."""
-    if verdict == SafetyVerdict.INPUT_BLOCKED:
-        return RailPath.FAST_PATH if fast_path else RailPath.COLANG_INPUT
-    if verdict == SafetyVerdict.OUTPUT_ALTERED:
-        return RailPath.COLANG_OUTPUT
-    return RailPath.PASSTHROUGH
+    return SafetyVerdict.ALLOWED, category, threat["confidence"], RailPath.PASSTHROUGH
 
 
 # Flows the gateway relies on (config/rails/*.co). If any is missing the rails
@@ -424,8 +458,8 @@ async def health() -> Any:
     return body if ready else JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=body)
 
 
-async def mask_for_audit(text: str) -> str:
-    """Mask PII in a prompt before it is persisted.
+async def mask_user_text(text: str) -> str:
+    """Mask PII in user-supplied text before it reaches the model or the audit log.
 
     Obfuscation (zero-width characters, fullwidth letters, letter-spacing) can
     hide PII from the masker. If the canonical form of the masked prompt still
@@ -438,6 +472,10 @@ async def mask_for_audit(text: str) -> str:
     if await mask_sensitive_entities(canonical) == canonical:
         return masked
     return await mask_sensitive_entities(canonicalize_text(text))
+
+
+# Earlier name, kept for callers that still import it.
+mask_for_audit = mask_user_text
 
 
 async def _record_audit_log(entry: AuditLogEntry) -> None:
@@ -454,12 +492,12 @@ async def _audited_guard(
     502/503 JSONResponse whose background task writes an ERROR record.
     """
     try:
-        reply, latency_ms, threat, fast_path = await _guard(turns)
+        result = await _guard(turns)
     except GuardrailFailure as exc:
         entry = AuditLogEntry(
             id=uuid4().hex,
             timestamp=datetime.now(timezone.utc).isoformat(),
-            prompt=await mask_for_audit(turns[-1].content),
+            prompt=await mask_user_text(turns[-1].content),
             reply="",
             verdict=SafetyVerdict.ERROR,
             threat_category=None,
@@ -473,23 +511,23 @@ async def _audited_guard(
         )
         # The write runs after the 502/503 is sent.
         return _failure_response(exc, background=BackgroundTask(_record_audit_log, entry))
-    verdict, category, confidence = _classify_reply(reply, threat)
+    verdict, category, confidence, rail_path = _decide(result)
     response = ChatResponse(
-        reply=reply,
+        reply=result.reply,
         verdict=verdict,
         threat_category=category,
         confidence=round(confidence, 4),
-        latency_ms=round(latency_ms, 2),
-        rail_path=_rail_path(verdict, fast_path),
-        flags=_request_flags(turns, threat),
-        matched_signals=list(threat.get("matched_signals", [])),
+        latency_ms=round(result.latency_ms, 2),
+        rail_path=rail_path,
+        flags=_request_flags(turns, result.threat, result.input_redacted),
+        matched_signals=list(result.threat.get("matched_signals", [])),
         timestamp=datetime.now(timezone.utc).isoformat(),
     )
     entry = AuditLogEntry(
         id=uuid4().hex,
         timestamp=response.timestamp,
         # Never persist raw user PII to the audit store.
-        prompt=await mask_for_audit(turns[-1].content),
+        prompt=await mask_user_text(turns[-1].content),
         reply=response.reply,
         verdict=response.verdict,
         threat_category=response.threat_category,

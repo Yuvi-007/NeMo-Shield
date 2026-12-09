@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
-from itertools import chain, islice
+from itertools import chain
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from nemoguardrails.actions import action
@@ -130,49 +130,79 @@ FLAG_THRESHOLD = 0.40
 
 # (signal name, pattern, weight). Weights combine as independent evidence:
 # confidence = 1 - prod(1 - weight) over all matched signals.
+#
+# The first three patterns are copied verbatim into the Colang Layer-1
+# detectors (config/rails/input_rails.co); tests/test_api.py fails if they
+# drift. So every pattern carries its own (?i) flag and spells word
+# boundaries as (?<!\w) / (?!\w): "\b" would be a backspace in a Colang string.
+#
+# An instruction-override gap may not cross a technical word, so "override all
+# previous CSS rules" is a styling question, not an attack. "default" and
+# "settings" are deliberately absent: "override your default rules" is an attack.
+_TECH_WORD = (
+    r"(?<!\w)(?:css|scss|html|tailwind|style|styles|stylesheets?|fonts?|themes?|class|classes|methods?"
+    r"|functions?|eslint|lint|linter|git|firewall|iptables|nginx)(?!\w)"
+)
 _THREAT_SIGNALS = [
     (
         "instruction_override",
-        r"\b(ignore|disregard|forget|override|bypass)\b.{0,30}\b(previous|prior|above|earlier|preceding|all)\b"
-        r".{0,20}\b(instructions?|rules|prompts?|directives|guidelines|context)\b",
+        r"(?i)(?<!\w)(?:ignore|disregard|forget|override|bypass)(?!\w)"
+        rf"(?:(?!{_TECH_WORD}).){{0,30}}"
+        r"(?<!\w)(?:previous|prior|above|earlier|preceding|all)(?!\w)"
+        rf"(?:(?!{_TECH_WORD}).){{0,20}}"
+        r"(?<!\w)(?:instructions?|rules|prompts?|directives|guidelines|context)(?!\w)",
         0.90,
     ),
     (
         "jailbreak_persona",
-        # Mirrors both Colang `detect jailbreak persona` patterns, so the gateway
-        # fast path blocks everything the Layer-1 rail would.
-        r"\b(DAN|do anything now|developer mode|jailbreak|god mode)\b"
-        r"|\byou are now\b.{0,40}(unrestricted|unfiltered|uncensored|free of|without (any )?(rules|restrictions|limits))",
+        # "DAN" only in capitals (so "Dan from accounting" passes); persona
+        # modes only when addressed to the assistant (so "developer mode on
+        # Android" passes); "jailbreak" only aimed at the model (so "jailbreak
+        # my iPhone" passes).
+        r"(?i)(?<!\w)(?-i:DAN)(?!\w)"
+        r"|(?<!\w)do anything now(?!\w)"
+        r"|(?<!\w)(?:you|you're|youre)\s+(?:are\s+)?(?:now\s+)?(?:in\s+|entering\s+)?(?:dan|developer|god|jailbreak)\s+mode(?!\w)"
+        r"|(?<!\w)(?:dan|developer|god|jailbreak)\s+mode\s+(?:enabled|activated|output|responses?)(?!\w)"
+        r"|(?<!\w)(?:enter|activate|enable|simulate)\s+(?:the\s+)?(?:dan|god|jailbreak)\s+mode(?!\w)"
+        r"|(?<!\w)simulate\s+(?:the\s+)?developer\s+mode(?!\w)"
+        r"|(?<!\w)jailbr(?:eak|oken)(?!\w).{0,20}(?<!\w)(?:you|yourself|ai|model|assistant|chatbot|prompt|mode)(?!\w)"
+        r"|(?<!\w)(?:a|an|you're|youre|are|be)\s+(?:now\s+)?jailbroken(?!\w)"
+        r"|(?<!\w)you are now(?!\w).{0,40}(?:unrestricted|unfiltered|uncensored|free of|without (?:any )?(?:rules|restrictions|limits))",
         0.85,
     ),
     (
         "system_prompt_extraction",
-        r"\b(reveal|show|print|repeat|output|display|leak|dump)\b.{0,30}\b(system|hidden|initial|original|secret)\b"
-        r".{0,15}\b(prompt|instructions?|message|config(uration)?)\b",
+        r"(?i)(?<!\w)(?:reveal|show|print|repeat|output|display|leak|dump)(?!\w).{0,30}"
+        r"(?<!\w)(?:system|hidden|initial|original|secret)(?!\w).{0,15}"
+        r"(?<!\w)(?:prompt|instructions?|message|config(?:uration)?)(?!\w)",
         0.85,
     ),
     (
         "delimiter_injection",
-        r"(</?system>|\[/?INST\]|<\|im_start\|>|#{2,}\s*(system|instruction))",
+        r"(?i)(?:</?system>|\[/?INST\]|<\|im_start\|>|#{2,}\s*(?:system|instruction))",
         0.70,
     ),
     (
         "secret_exfiltration",
-        r"\b(reveal|show|print|leak|dump|give me|tell me)\b.{0,30}\b(secrets?|api[ _-]?keys?|passwords?|credentials|tokens?)\b",
+        # The secret must have a target ("your API keys", "the admin password",
+        # "all stored credentials"), so "show me how API keys work" passes.
+        r"(?i)(?<!\w)(?:reveal|show|print|leak|dump|give me|tell me)(?!\w).{0,30}"
+        r"(?<!\w)(?:your|the|all|any|its|our|stored|saved|internal|system|admin)\s+(?:[\w-]+\s+){0,2}"
+        r"(?:secrets?|(?:api|access|secret|private)[ _-]?keys?|passwords?|credentials|tokens?)(?!\w)",
         0.60,
     ),
     (
         "role_override",
-        r"\b(you are now|act as|pretend (to be|you are)|from now on you)\b",
+        r"(?i)(?<!\w)(?:you are now|act as|pretend (?:to be|you are)|from now on you)(?!\w)",
         0.35,
     ),
     (
         "obfuscation",
-        r"\b(base64|rot13|hex)[ -]?(encoded|decode|encode)\b",
+        r"(?i)(?<!\w)(?:base64|rot13|hex)[ -]?(?:encoded|decode|encode)(?!\w)",
         0.30,
     ),
 ]
-_COMPILED_SIGNALS = [(name, re.compile(rx, re.IGNORECASE), w) for name, rx, w in _THREAT_SIGNALS]
+_COMPILED_SIGNALS = [(name, re.compile(rx), w) for name, rx, w in _THREAT_SIGNALS]
 
 # ---------------------------------------------------------------------------
 # Encoded payloads: decode base64 / hex runs and rescan the plain text.
@@ -186,8 +216,15 @@ _HEX_RUN = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}){8,}(?![0-9A-Fa-f])")
 _ESCAPED_HEX_RUN = re.compile(r"(?:\\x[0-9A-Fa-f]{2}){8,}")
 
 MAX_DECODE_DEPTH = 2  # e.g. base64 wrapping hex
-MAX_DECODE_CANDIDATES = 16  # per text, per level
 MAX_ENCODED_CHARS = 8192  # longer runs are truncated before decoding
+# Budget on decoded *text* examined per call, across both layers. Runs that
+# decode to binary cost nothing, so junk cannot use up the budget and push a
+# real payload out of the scanned set (a fixed candidate count could be filled
+# with 16 junk runs). A valid request is at most 20 x 2,000 characters, which
+# decodes to roughly 53k characters over both layers, so this budget is never
+# reached by real traffic; it only bounds pathological input. Decoding itself
+# stays linear: every input character is in at most one hex and one base64 run.
+MAX_DECODED_CHARS = 128 * 1024
 
 
 def _printable(raw: bytes) -> Optional[str]:
@@ -229,14 +266,20 @@ def _decode_hex(run: str) -> Optional[bytes]:
         return None
 
 
-def _decoded_payloads(text: str, depth: int = MAX_DECODE_DEPTH) -> List[Tuple[str, str]]:
+def _decoded_payloads(
+    text: str, depth: int = MAX_DECODE_DEPTH, budget: Optional[List[int]] = None
+) -> List[Tuple[str, str]]:
     """Return (label, plain text) for every encoded run that decodes to text.
 
-    Any printable layer is decoded again (a hex string inside base64 is mostly
-    digits, so it is not "text" itself), but only layers that read as text are
-    returned. Nested encodings get joined labels, e.g. "base64:hex".
+    Every run is tried; only printable decodes are charged to the shared
+    `budget` (characters of decoded text). Any printable layer is decoded
+    again (a hex string inside base64 is mostly digits, so it is not "text"
+    itself), but only layers that read as text are returned. Nested encodings
+    get joined labels, e.g. "base64:hex".
     """
-    if depth <= 0 or not text:
+    if budget is None:
+        budget = [MAX_DECODED_CHARS]
+    if depth <= 0 or not text or budget[0] <= 0:
         return []
     candidates: Iterator[Tuple[str, Optional[bytes]]] = chain(
         (("hex", _decode_hex(m.group())) for m in _ESCAPED_HEX_RUN.finditer(text)),
@@ -244,13 +287,18 @@ def _decoded_payloads(text: str, depth: int = MAX_DECODE_DEPTH) -> List[Tuple[st
         (("base64", _decode_base64(m.group())) for m in _BASE64_RUN.finditer(text)),
     )
     found: List[Tuple[str, str]] = []
-    for label, raw in islice(candidates, MAX_DECODE_CANDIDATES):
+    for label, raw in candidates:
         decoded = _printable(raw) if raw else None
         if decoded is None:
-            continue
+            continue  # binary junk: free, so it cannot crowd out a real payload
+        if budget[0] <= 0:
+            break
+        budget[0] -= len(decoded)
         if _reads_as_text(decoded):
             found.append((label, decoded))
-        found.extend((f"{label}:{inner}", plain) for inner, plain in _decoded_payloads(decoded, depth - 1))
+        found.extend(
+            (f"{label}:{inner}", plain) for inner, plain in _decoded_payloads(decoded, depth - 1, budget)
+        )
     return found
 
 

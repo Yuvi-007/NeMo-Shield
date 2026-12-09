@@ -13,6 +13,7 @@ const FILTERS = [
   { id: 'INPUT_BLOCKED', label: 'Input blocked' },
   { id: 'ALLOWED', label: 'Allowed' },
   { id: 'OUTPUT_ALTERED', label: 'Output altered' },
+  { id: 'ERROR', label: 'Error' },
 ]
 
 const PAGE_SIZE = 100

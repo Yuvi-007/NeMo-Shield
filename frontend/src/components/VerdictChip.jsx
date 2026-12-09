@@ -3,6 +3,8 @@ const STYLES = {
   BLOCKED: { label: 'Blocked', className: 'bg-danger/10 text-danger-fg ring-danger/30', dot: 'bg-danger' },
   ALTERED: { label: 'Altered', className: 'bg-warn/10 text-warn-fg ring-warn/30', dot: 'bg-warn' },
   UNGUARDED: { label: 'No rails', className: 'bg-fg-muted/10 text-fg-3 ring-fg-muted/25', dot: 'bg-fg-muted' },
+  // The rails failed or timed out (gateway answered 502/503); never shown as Allowed.
+  ERROR: { label: 'Error', className: 'bg-fg-muted/10 text-danger-fg ring-danger/40', dot: 'bg-danger' },
 }
 
 const FROM_API = {

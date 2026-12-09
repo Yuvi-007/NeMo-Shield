@@ -15,6 +15,12 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from nemoguardrails.actions import action
 from nemoguardrails.types import ChatMessage, Role
 
+# Shared with the gateway (both import the same module, unlike this file,
+# which NeMo and the gateway each load separately). No fallback on purpose:
+# if this import fails the rail action errors, and the gateway fails closed
+# with a 502 instead of mislabelling a blocked request as ALLOWED.
+from backend.rail_trace import record_rail_event
+
 # ---------------------------------------------------------------------------
 # PII / secret masking (output rail)
 # ---------------------------------------------------------------------------
@@ -100,6 +106,17 @@ REDACTION_TOKENS = (
     "[REDACTED_SSN]",
     "[REDACTED_EMAIL]",
 )
+
+
+@action(name="RecordRailEventAction")
+async def record_rail_event_action(event: str) -> bool:
+    """Tell the gateway what a rail did (see backend/rail_trace.py).
+
+    Called only from Colang flows: `block prompt injection` and
+    `mask_pii_output`. The model cannot call actions, so it cannot forge these.
+    """
+    record_rail_event(event)
+    return True
 
 
 @action(name="MaskSensitiveEntitiesAction")

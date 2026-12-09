@@ -13,6 +13,11 @@ export const FLAGS = {
     hint: 'Much of this conversation is in a non-Latin script. The injection signatures are English-only, so it was flagged rather than fully screened. The verdict is unchanged.',
     pill: 'bg-accent/10 text-accent ring-accent/30',
   },
+  INPUT_REDACTED: {
+    label: 'Input PII masked',
+    hint: 'Personal data or secrets in your message were masked before it was sent to the model provider. The verdict is unchanged.',
+    pill: 'bg-ok/10 text-ok-fg ring-ok/30',
+  },
 }
 
 export const SIGNALS = {

@@ -1,7 +1,7 @@
-import { Binary, Languages } from 'lucide-react'
+import { Binary, EyeOff, Languages } from 'lucide-react'
 import { FLAGS, SIGNALS, parseSignal } from '../lib/flags'
 
-const FLAG_ICONS = { ENCODED_PAYLOAD: Binary, UNCOVERED_LANGUAGE: Languages }
+const FLAG_ICONS = { ENCODED_PAYLOAD: Binary, UNCOVERED_LANGUAGE: Languages, INPUT_REDACTED: EyeOff }
 
 /** Advisory flags (ENCODED_PAYLOAD, UNCOVERED_LANGUAGE). `compact` shows icons only. */
 export function FlagBadges({ flags, compact = false }) {

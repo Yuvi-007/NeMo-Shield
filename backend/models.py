@@ -30,10 +30,20 @@ class ChatRequest(BaseModel):
 
     prompt: Optional[str] = Field(None, min_length=1, max_length=MAX_TURN_CHARS)
     messages: Optional[List[ChatTurn]] = Field(None, min_length=1, max_length=MAX_TURNS)
+    # Streaming is not implemented (it would need chunk-boundary-aware PII
+    # redaction). The field stays so `stream: true` gets an explicit 422
+    # instead of being silently ignored as an unknown key would be.
     stream: bool = False
     session_id: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9._:-]{1,128}$")
 
     _prompt_not_blank = field_validator("prompt")(_reject_blank)
+
+    @field_validator("stream")
+    @classmethod
+    def _streaming_unsupported(cls, value: bool) -> bool:
+        if value:
+            raise ValueError("streaming is not supported: omit 'stream' or set it to false")
+        return value
 
     @model_validator(mode="after")
     def _one_input_ending_on_user(self) -> "ChatRequest":
@@ -111,6 +121,9 @@ class ABTestResponse(BaseModel):
     baseline: Literal["deterministic-mock"] = "deterministic-mock"
     unguarded_reply: str
     guarded_reply: str
+    # The full guarded result (verdict, rail path, flags, signals), audited
+    # exactly like /guard/chat, so a compare needs only this one request.
+    guarded: ChatResponse
     intervened: bool
     latency_delta_ms: float
 

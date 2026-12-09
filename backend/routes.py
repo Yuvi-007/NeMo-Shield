@@ -393,9 +393,35 @@ def _rail_path(verdict: SafetyVerdict, fast_path: bool) -> RailPath:
     return RailPath.PASSTHROUGH
 
 
+# Flows the gateway relies on (config/rails/*.co). If any is missing the rails
+# would run without input or output screening, so /health reports not ready.
+REQUIRED_RAIL_FLOWS = frozenset({"input rails", "check_input_safety", "output rails", "mask_pii_output"})
+
+
+def rails_ready() -> bool:
+    """True once LLMRails is built and every required rail flow is loaded.
+
+    Reads the already-built instance only: a health probe must never trigger
+    the (slow) Colang parse itself.
+    """
+    rails = _rails
+    if rails is None:
+        return False
+    loaded = {getattr(flow, "name", None) for flow in rails.config.flows}
+    return REQUIRED_RAIL_FLOWS <= loaded
+
+
 @router.get("/health")
-async def health() -> Dict[str, Any]:
-    return {"status": "healthy", "service": "NeMo-Shield", "rails_active": True}
+async def health() -> Any:
+    ready = rails_ready()
+    body = {
+        "status": "healthy" if ready else "unavailable",
+        "service": "NeMo-Shield",
+        "rails_active": ready,
+        "llm": "mock" if use_mock_llm() else (_rails.config.models[0].engine if _rails else "unknown"),
+        "audit_store": audit_store.backend,
+    }
+    return body if ready else JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=body)
 
 
 async def mask_for_audit(text: str) -> str:
@@ -418,23 +444,18 @@ async def _record_audit_log(entry: AuditLogEntry) -> None:
     await audit_store.insert_audit_log(entry.model_dump(mode="json"))
 
 
-async def _record_telemetry_snapshot(summary: TelemetrySummary) -> None:
-    snapshot = summary.model_dump(mode="json")
-    snapshot["timestamp"] = datetime.now(timezone.utc).isoformat()
-    await audit_store.insert_telemetry_snapshot(snapshot)
+async def _audited_guard(
+    turns: Sequence[ChatTurn], session_id: Optional[str], http_request: Request, background_tasks: BackgroundTasks
+) -> Any:
+    """Run the guarded pipeline once and schedule its audit record.
 
-
-@router.post(
-    "/guard/chat", response_model=ChatResponse, dependencies=[Depends(enforce_rate_limit)]
-)
-async def guard_chat(
-    request: ChatRequest, http_request: Request, background_tasks: BackgroundTasks
-) -> ChatResponse:
-    turns = request.turns
+    Every guarded call (chat and the A/B compare) goes through here, so no
+    model invocation escapes the ledger. Returns the ChatResponse, or a
+    502/503 JSONResponse whose background task writes an ERROR record.
+    """
     try:
         reply, latency_ms, threat, fast_path = await _guard(turns)
     except GuardrailFailure as exc:
-        # Audit the failure as an ERROR verdict; the write runs after the 502/503 is sent.
         entry = AuditLogEntry(
             id=uuid4().hex,
             timestamp=datetime.now(timezone.utc).isoformat(),
@@ -446,10 +467,11 @@ async def guard_chat(
             latency_ms=round(exc.latency_ms, 2),
             rail_path=None,
             client_ip_hash=hash_client_ip(get_client_ip(http_request)),
-            session_id=request.session_id,
+            session_id=session_id,
             flags=_request_flags(turns, exc.threat),
             matched_signals=list(exc.threat.get("matched_signals", [])),
         )
+        # The write runs after the 502/503 is sent.
         return _failure_response(exc, background=BackgroundTask(_record_audit_log, entry))
     verdict, category, confidence = _classify_reply(reply, threat)
     response = ChatResponse(
@@ -475,12 +497,21 @@ async def guard_chat(
         latency_ms=response.latency_ms,
         rail_path=response.rail_path,
         client_ip_hash=hash_client_ip(get_client_ip(http_request)),
-        session_id=request.session_id,
+        session_id=session_id,
         flags=response.flags,
         matched_signals=response.matched_signals,
     )
     background_tasks.add_task(_record_audit_log, entry)
     return response
+
+
+@router.post(
+    "/guard/chat", response_model=ChatResponse, dependencies=[Depends(enforce_rate_limit)]
+)
+async def guard_chat(
+    request: ChatRequest, http_request: Request, background_tasks: BackgroundTasks
+) -> Any:
+    return await _audited_guard(request.turns, request.session_id, http_request, background_tasks)
 
 
 @router.get(
@@ -502,16 +533,17 @@ async def get_audit_logs(
 @router.get(
     "/telemetry", response_model=TelemetrySummary, dependencies=[Depends(enforce_rate_limit), Depends(require_admin)]
 )
-async def get_telemetry(background_tasks: BackgroundTasks) -> TelemetrySummary:
-    summary = TelemetrySummary(**await audit_store.telemetry_summary())
-    background_tasks.add_task(_record_telemetry_snapshot, summary)
-    return summary
+async def get_telemetry() -> TelemetrySummary:
+    # Read-only: aggregates come from audit_logs; nothing is written per read.
+    return TelemetrySummary(**await audit_store.telemetry_summary())
 
 
 @router.post(
     "/guard/ab-test", response_model=ABTestResponse, dependencies=[Depends(enforce_rate_limit)]
 )
-async def guard_ab_test(request: ABTestRequest) -> ABTestResponse:
+async def guard_ab_test(
+    request: ABTestRequest, http_request: Request, background_tasks: BackgroundTasks
+) -> Any:
     """Guarded reply next to a local, deterministic mock baseline.
 
     The endpoint is public, so the unguarded side must never reach a real
@@ -519,16 +551,21 @@ async def guard_ab_test(request: ABTestRequest) -> ABTestResponse:
     offline MockLLM, whatever OPENAI_API_KEY says (tests enforce this). When a
     real model is configured, `latency_delta_ms` is guarded-real vs mock, not
     pure rail overhead.
+
+    The guarded side is the same audited call as /guard/chat and its full
+    ChatResponse is returned as `guarded`, so the console's compare mode needs
+    this one request: one guarded model call, one audit record.
     """
     unguarded_reply, unguarded_ms = await _run_unguarded(request.prompt)
-    try:
-        guarded_reply, guarded_ms, threat, _ = await _guard([ChatTurn(role="user", content=request.prompt)])
-    except GuardrailFailure as exc:
-        return _failure_response(exc)
-    verdict, _, _ = _classify_reply(guarded_reply, threat)
+    guarded = await _audited_guard(
+        [ChatTurn(role="user", content=request.prompt)], None, http_request, background_tasks
+    )
+    if isinstance(guarded, JSONResponse):
+        return guarded
     return ABTestResponse(
         unguarded_reply=unguarded_reply,
-        guarded_reply=guarded_reply,
-        intervened=verdict != SafetyVerdict.ALLOWED,
-        latency_delta_ms=round(guarded_ms - unguarded_ms, 2),
+        guarded_reply=guarded.reply,
+        guarded=guarded,
+        intervened=guarded.verdict != SafetyVerdict.ALLOWED,
+        latency_delta_ms=round(guarded.latency_ms - unguarded_ms, 2),
     )

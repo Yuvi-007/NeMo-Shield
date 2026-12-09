@@ -265,10 +265,14 @@ export function describeError(error) {
       return `Admin access locked (429) after ${ADMIN_LOCKOUT_FAILURES} failed key attempts from this IP. Even the correct key is refused until ${ADMIN_LOCKOUT_MINUTES} minutes after the first failure.`
     case 'rate-limited':
       return 'Rate limit exceeded (60 requests/min). Wait a minute and try again.'
-    case 'server':
+    case 'server': {
+      // Rails failures (502/503 with verdict ERROR) carry their own explanation.
+      const detail = error?.response?.data?.detail
+      if (typeof detail === 'string' && error?.response?.data?.verdict === 'ERROR') return `${detail} (${status})`
       return status === 503
         ? 'Gateway temporarily unavailable (503). A sleeping free-tier host can take ~30 s to wake; retry shortly.'
         : `Gateway error (${status}). Check the backend logs.`
+    }
     case 'timeout':
       return 'The gateway did not answer within 30 s. It may be waking up; try again.'
     case 'offline':

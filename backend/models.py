@@ -55,6 +55,8 @@ class SafetyVerdict(str, Enum):
     ALLOWED = "ALLOWED"
     INPUT_BLOCKED = "INPUT_BLOCKED"
     OUTPUT_ALTERED = "OUTPUT_ALTERED"
+    # The rails failed, timed out, or returned nothing: the request got a 502/503.
+    ERROR = "ERROR"
 
 
 class RailPath(str, Enum):
@@ -139,6 +141,7 @@ class TelemetrySummary(BaseModel):
     blocked_requests: int
     altered_requests: int
     clean_requests: int
+    error_requests: int = 0
     block_rate_pct: float
     avg_latency_ms: float
     threat_distribution: Dict[str, int]

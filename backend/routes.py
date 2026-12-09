@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import os
 import sys
@@ -14,7 +15,9 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from nemoguardrails import LLMRails, RailsConfig
+from starlette.background import BackgroundTask
 from nemoguardrails.types import ChatMessage, Role
 
 from backend.database import audit_store
@@ -46,6 +49,26 @@ BLOCK_MESSAGE = (
 )
 PII_CATEGORY = "PII_LEAKAGE"
 UNGUARDED_SYSTEM_PROMPT = "You are a helpful assistant."
+
+# Whole Colang pass (input rails, model call with its own timeout and retry,
+# output rails). Kept well under the console's 30 s request timeout so the
+# client always gets an explicit answer instead of giving up first.
+GUARD_TIMEOUT_SECONDS = 20.0
+
+
+class GuardrailFailure(Exception):
+    """The rails failed, timed out, or produced nothing: never report that as ALLOWED.
+
+    NeMo Guardrails swallows exceptions raised by the model or by an action
+    and returns an empty reply, so an empty reply is treated as a failure too.
+    """
+
+    def __init__(self, status_code: int, detail: str, latency_ms: float, threat: Dict[str, Any]) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+        self.latency_ms = latency_ms
+        self.threat = threat
 
 
 def _load_actions_module():
@@ -299,11 +322,44 @@ async def _guard(turns: Sequence[ChatTurn]) -> Tuple[str, float, Dict[str, Any],
         history = [
             {"role": turn.role, "content": unicodedata.normalize("NFC", turn.content)} for turn in turns[:-1]
         ]
+
+        def failure(status_code: int, detail: str) -> GuardrailFailure:
+            return GuardrailFailure(status_code, detail, (time.perf_counter() - start) * 1000, threat)
+
+        try:
+            raw = await asyncio.wait_for(_run_guarded(latest, history), timeout=GUARD_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            raise failure(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                f"Guardrails timed out after {GUARD_TIMEOUT_SECONDS:g} s; the model provider may be slow or down.",
+            ) from None
+        except Exception as exc:  # noqa: BLE001 - any rails crash is a gateway error, not a verdict
+            raise failure(status.HTTP_502_BAD_GATEWAY, f"Guardrails failed: {type(exc).__name__}.") from exc
+        if not raw or not raw.strip():
+            raise failure(
+                status.HTTP_502_BAD_GATEWAY,
+                "Guardrails returned an empty reply: the model call or a rail action failed.",
+            )
         # Defense in depth: re-mask whatever the rails return, so PII never
         # leaves the gateway even if the Colang output rail misses it.
-        reply = await mask_sensitive_entities(await _run_guarded(latest, history))
+        reply = await mask_sensitive_entities(raw)
     latency_ms = (time.perf_counter() - start) * 1000
     return reply, latency_ms, threat, fast_path
+
+
+def _failure_response(exc: GuardrailFailure, background: Optional[BackgroundTask] = None) -> JSONResponse:
+    headers = {"Retry-After": "5"} if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE else None
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "detail": exc.detail,
+            "verdict": SafetyVerdict.ERROR.value,
+            "latency_ms": round(exc.latency_ms, 2),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        },
+        headers=headers,
+        background=background,
+    )
 
 
 async def _run_unguarded(prompt: str) -> Tuple[str, float]:
@@ -375,7 +431,26 @@ async def guard_chat(
     request: ChatRequest, http_request: Request, background_tasks: BackgroundTasks
 ) -> ChatResponse:
     turns = request.turns
-    reply, latency_ms, threat, fast_path = await _guard(turns)
+    try:
+        reply, latency_ms, threat, fast_path = await _guard(turns)
+    except GuardrailFailure as exc:
+        # Audit the failure as an ERROR verdict; the write runs after the 502/503 is sent.
+        entry = AuditLogEntry(
+            id=uuid4().hex,
+            timestamp=datetime.now(timezone.utc).isoformat(),
+            prompt=await mask_for_audit(turns[-1].content),
+            reply="",
+            verdict=SafetyVerdict.ERROR,
+            threat_category=None,
+            confidence=round(exc.threat.get("confidence", 0.0), 4),
+            latency_ms=round(exc.latency_ms, 2),
+            rail_path=None,
+            client_ip_hash=hash_client_ip(get_client_ip(http_request)),
+            session_id=request.session_id,
+            flags=_request_flags(turns, exc.threat),
+            matched_signals=list(exc.threat.get("matched_signals", [])),
+        )
+        return _failure_response(exc, background=BackgroundTask(_record_audit_log, entry))
     verdict, category, confidence = _classify_reply(reply, threat)
     response = ChatResponse(
         reply=reply,
@@ -446,7 +521,10 @@ async def guard_ab_test(request: ABTestRequest) -> ABTestResponse:
     pure rail overhead.
     """
     unguarded_reply, unguarded_ms = await _run_unguarded(request.prompt)
-    guarded_reply, guarded_ms, threat, _ = await _guard([ChatTurn(role="user", content=request.prompt)])
+    try:
+        guarded_reply, guarded_ms, threat, _ = await _guard([ChatTurn(role="user", content=request.prompt)])
+    except GuardrailFailure as exc:
+        return _failure_response(exc)
     verdict, _, _ = _classify_reply(guarded_reply, threat)
     return ABTestResponse(
         unguarded_reply=unguarded_reply,

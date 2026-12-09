@@ -14,8 +14,8 @@ I built this to answer one practical question: how much of an LLM safety layer c
 | **Rails** | Colang 2.x flows + Python actions (`config/`) |
 | **Persistence** | MongoDB Atlas via `motor` (async), with an in-memory fallback |
 | **Console** | React 19 · Vite · Tailwind 4 (`frontend/`) · light / dark / system theme |
-| **Output contract** | Pydantic v2 JSON verdicts: `ALLOWED` / `INPUT_BLOCKED` / `OUTPUT_ALTERED` |
-| **Tests** | 380 pytest cases, no network, API key, or database required |
+| **Output contract** | Pydantic v2 JSON verdicts: `ALLOWED` / `INPUT_BLOCKED` / `OUTPUT_ALTERED`; rails failures are explicit `502`/`503` with an audited `ERROR` verdict |
+| **Tests** | 436 pytest cases, no network, API key, or database required |
 
 ![NeMo-Shield Red Team Playground](docs/images/playground.png)
 
@@ -98,6 +98,8 @@ I built this to answer one practical question: how much of an LLM safety layer c
 4. `ClassifyThreatAction` scores the canonical prompt. For a multi-turn request it scores the latest turn first, then every earlier turn (including `assistant` turns, which the client could forge) and all user turns joined together (to catch an attack split across turns). History is client-supplied and goes to the model, so all of it is checked. The latest-turn check runs first, so a single-turn block costs the same as before. Base64, base64url, hex, and `\x41`-style runs that decode to readable text are rescanned with the same signals (`base64:instruction_override`, …). A `BLOCKED` score returns the refusal immediately. This is the same function the Colang input rail calls as Layer 2, so the fast path never blocks anything the rails would allow.
 5. Everything else runs through `LLMRails.generate_async()`: input rails, then dialog, then output rails. The rails receive the user's **original** prompt, NFC-normalized, not the canonical form. Canonicalization strips combining marks and folds Cyrillic/Greek letters, which would garble Hindi, Arabic, Japanese, Russian, or accented Latin text. Security is unchanged, because anything the canonical form would block has already been blocked in step 4. The gateway then runs the same masker over the reply once more, so a rail bug cannot leak PII.
 6. The gateway maps the reply to a verdict and adds advisory `flags` (`ENCODED_PAYLOAD`, `UNCOVERED_LANGUAGE`) that never change the verdict. It returns JSON and schedules the audit write as a background task. MongoDB latency is never on the response path.
+
+**Failures and caps.** NeMo Guardrails swallows exceptions from the model or a rail action and returns an empty reply, so the gateway treats an empty or crashed rails pass as a failure: `502` (or `503` when the whole Colang pass exceeds `GUARD_TIMEOUT_SECONDS` = 20 s), with body `{"detail", "verdict": "ERROR", ...}` and an `ERROR` record in the audit ledger. It is never reported as `ALLOWED`. The model is capped in `config/config.yml` (`max_tokens: 512`, `timeout: 10`, `connect_timeout: 3`, `max_retries: 1`; the library default is a 600 s read timeout with 2 retries), so the gateway always answers before the console's 30 s request timeout. Request bodies over 512 KiB are rejected with `413` before they are parsed (declared or chunked).
 
 ---
 
@@ -312,7 +314,7 @@ Screenshots: `docs/images/playground.png` (Red Team Playground) and `docs/images
 ### Tests
 
 ```bash
-pytest -v                       # 380 tests, ~20 s (what CI runs)
+pytest -v                       # 436 tests, ~25 s (what CI runs)
 pytest tests/test_api.py -v     # gateway only
 python test_rails.py            # human-readable rail report with per-case latency
 ```
@@ -437,7 +439,7 @@ Base path `/api/v1`.
 
 `/guard/chat` request rules: send exactly one of `prompt` or `messages`. `messages` holds 1–20 turns, each 1–2,000 characters, with roles `user` or `assistant` only, and must end on a `user` turn. `session_id` is optional, at most 128 characters of `[A-Za-z0-9._:-]`, and is stored on the audit record. Anything else returns `422`. The audit log stores the latest turn, PII-masked.
 
-Admin routes return `401` for a missing or wrong key, `503` when the server has no usable `ADMIN_API_KEY`, and `429` when the per-IP budget is spent or after 5 failed auth attempts from that IP in 15 minutes (the lockout applies even to the correct key). Audit records carry `client_ip_hash` (salted HMAC) instead of the raw IP, plus the request `flags`.
+`/guard/chat` and `/guard/ab-test` return `413` for bodies over 512 KiB, `502` when the rails crash or return nothing, and `503` (with `Retry-After`) when the rails exceed 20 s; both 5xx bodies carry `"verdict": "ERROR"`, and `/guard/chat` records an `ERROR` audit entry. Admin routes return `401` for a missing or wrong key, `503` when the server has no usable `ADMIN_API_KEY`, and `429` when the per-IP budget is spent or after 5 failed auth attempts from that IP in 15 minutes (the lockout applies even to the correct key). Audit records carry `client_ip_hash` (salted HMAC) instead of the raw IP, plus the request `flags`.
 
 ```bash
 curl -s -X POST http://localhost:8000/api/v1/guard/chat \

@@ -1,7 +1,12 @@
-nemoguardrails
-fastapi
-uvicorn
-pydantic
-python-dotenv
-motor
-pytest
+# Exact pins of the direct dependencies plus key transitive ones, matching the
+# tested environment (tests/test_api.py checks the pins against what's installed).
+nemoguardrails==0.24.1
+fastapi==0.162.2
+starlette==1.10.0
+uvicorn==0.54.0
+pydantic==2.14.3
+python-dotenv==1.2.4
+motor==3.7.1
+pymongo==4.19.0
+httpx==0.28.1
+pytest==9.2.0

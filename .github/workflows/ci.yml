@@ -6,11 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+# Three independent jobs run in parallel; tests/test_api.py checks that each
+# required step stays in this file.
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: actions/setup-python has no 3.12.10 build for Ubuntu 26.04 (ubuntu-latest).
+    runs-on: ubuntu-24.04
     env:
       NEMO_SHIELD_FORCE_MEMORY_DB: "1"
+      NEMO_SHIELD_FORCE_MOCK: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -18,7 +22,7 @@ jobs:
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.12.10"
           cache: pip
           cache-dependency-path: requirements.txt
 
@@ -28,4 +32,51 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run tests
-        run: python -m pytest tests/test_api.py -v
+        run: python -m pytest -v
+
+  frontend:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        # Vite 8 needs Node 20.19+ or 22.12+.
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+  audit:
+    # Fails when a pinned Python dependency has a known vulnerability (PyPI
+    # advisory database via pip-audit), so upgrades are explicit and reviewed.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install pip-audit
+        run: python -m pip install --upgrade pip pip-audit
+
+      - name: Audit pinned dependencies
+        run: pip-audit -r requirements.txt

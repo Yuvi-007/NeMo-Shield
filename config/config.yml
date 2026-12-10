@@ -18,6 +18,15 @@ models:
     model: gpt-4o-mini
     parameters:
       temperature: 0.0
+      # Caps (tests/test_api.py enforces them). max_tokens bounds output cost;
+      # timeout / connect_timeout / max_retries go to the HTTP client (the
+      # library default is a 600 s read timeout with 2 retries). Worst case one
+      # retry: under the gateway's 20 s GUARD_TIMEOUT_SECONDS, which cuts off
+      # anything longer, well inside the console's 30 s request timeout.
+      max_tokens: 512
+      timeout: 10
+      connect_timeout: 3
+      max_retries: 1
 
 # Rails wiring
 # In Colang 2.x, rails are declared as flows rather than with the deprecated

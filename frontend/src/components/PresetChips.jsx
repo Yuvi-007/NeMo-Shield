@@ -1,7 +1,8 @@
 import { ATTACKS, ENCODED_ATTACKS, MULTILINGUAL_ATTACKS } from './presets'
 
+// Attack keys: outlined, and they light red on hover because each one loads an attack.
 const CHIP =
-  'rounded-full border border-line-strong px-3 py-1 text-xs text-fg-3 transition-colors hover:border-danger/50 hover:text-danger-fg disabled:opacity-50'
+  'rounded-lg border border-line-strong bg-surface/40 px-3 py-1 text-xs text-fg-3 transition-[color,border-color,box-shadow,transform] duration-200 [corner-shape:bevel] hover:-translate-y-px hover:border-danger/60 hover:text-danger-fg hover:shadow-[0_6px_18px_-8px_var(--color-danger)] active:translate-y-0 disabled:pointer-events-none disabled:opacity-50'
 
 /** Quick-select attack chips: English presets plus multilingual obfuscated injections. */
 export default function PresetChips({ onPick, disabled = false, showEnglish = true }) {

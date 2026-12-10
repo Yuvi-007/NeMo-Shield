@@ -55,7 +55,7 @@ export default function CopyButton({ text, label = 'Copy JSON', compact = false 
         onClick={copy}
         aria-label={compact ? visibleLabel : undefined}
         title={compact ? visibleLabel : undefined}
-        className={`inline-flex items-center gap-1.5 rounded-md text-xs ring-1 ring-inset transition-colors ${
+        className={`inline-flex items-center gap-1.5 rounded-md text-xs ring-1 ring-inset transition-[color,box-shadow] duration-200 [corner-shape:bevel] ${
           compact ? 'p-1.5' : 'px-2 py-1'
         } ${tone}`}
       >

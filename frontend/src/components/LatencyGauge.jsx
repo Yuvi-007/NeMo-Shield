@@ -48,7 +48,7 @@ function Dial({ ms }) {
           fill="none"
           strokeWidth={10}
           strokeLinecap="round"
-          className={`${zone.stroke} transition-colors duration-300`}
+          className={`${zone.stroke} transition-colors duration-300 drop-shadow-[0_0_6px_currentColor] ${zone.text}`}
           strokeDasharray={`${Math.max(t * 100, 0.5)} 100`}
           style={{ transition: 'stroke-dasharray 600ms cubic-bezier(0.2, 0.8, 0.2, 1)' }}
         />
@@ -115,11 +115,11 @@ export default function LatencyGauge({ history }) {
   const fastPath = history.filter((h) => h.ms < FAST_PATH_MS).length
 
   return (
-    <section className="glass flex flex-col gap-4 rounded-lg border border-line px-4 py-3 sm:flex-row sm:items-center">
+    <section className="glass flex animate-rise-in flex-col gap-5 rounded-2xl border border-line px-5 py-4 sm:flex-row sm:items-center">
       <Dial ms={latest.ms} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h3 className="mr-auto text-sm font-semibold text-fg">Guard latency</h3>
+          <h3 className="mr-auto font-display text-base text-fg">Guard latency</h3>
           <span className="text-xs text-fg-subtle tabular-nums">
             {history.length} this session · {fastPath} on the fast path
           </span>

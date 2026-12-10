@@ -16,7 +16,7 @@ export function FlagBadges({ flags, compact = false }) {
           <span
             key={flag}
             title={info.hint}
-            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset ${info.pill}`}
+            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset [corner-shape:bevel] ${info.pill}`}
           >
             <Icon className="size-3" aria-hidden />
             {compact ? <span className="sr-only">{info.label}</span> : info.label}
@@ -41,7 +41,7 @@ export function SignalChips({ signals }) {
           <li
             key={signal}
             title={signal}
-            className="inline-flex items-center gap-1 rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-[11px] text-fg-3"
+            className="inline-flex items-center gap-1 rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-[11px] text-fg-3 ring-1 ring-inset ring-line [corner-shape:bevel]"
           >
             {layers.map((layer, i) => (
               <span key={i} className="text-violet-700 dark:text-violet-300">

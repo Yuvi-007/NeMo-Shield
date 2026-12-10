@@ -13,7 +13,7 @@ export default function RailPathBadge({ path }) {
   return (
     <span
       title={info.hint}
-      className={`inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[11px] ring-1 ring-inset ${info.className}`}
+      className={`inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[11px] ring-1 ring-inset [corner-shape:bevel] ${info.className}`}
     >
       {info.label}
     </span>

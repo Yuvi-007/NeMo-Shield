@@ -1,4 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+/* Self-hosted variable fonts: no third-party font request at runtime.
+   Archivo's width axis (62–125%) gives the wide display cut; body text stays at 100%. */
+@import '@fontsource-variable/archivo/wdth.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
 @import "tailwindcss";
 
 /* Class strategy: `dark:` applies under <html class="dark">, set before first
@@ -7,37 +10,48 @@
 
 /* Semantic color tokens. Components use these names (bg-surface, text-fg-muted,
    border-line, text-danger-fg...) instead of raw palette shades, so a theme is
-   one block of variables. Light values here; dark overrides below. */
+   one block of variables. Light values here; dark overrides below.
+   Direction: a dark "corridor" lit by signal-blue rails. Light theme is cool fog
+   with a deeper indigo so every text pairing stays at WCAG AA or better. */
 @theme {
-  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas: var(--color-slate-50);
-  --color-surface: var(--color-white);
-  --color-muted: var(--color-slate-100);
-  --color-line: var(--color-slate-200);
-  --color-line-strong: var(--color-slate-300);
-  --color-glass-edge: rgb(255 255 255 / 0.7);
+  --color-canvas: #eceef3;
+  --color-surface: #ffffff;
+  --color-muted: #e1e4ec;
+  --color-line: #d3d7e1;
+  --color-line-strong: #b6bccb;
+  --color-glass-edge: rgb(255 255 255 / 0.9);
 
-  --color-fg: var(--color-slate-900);
-  --color-fg-2: var(--color-slate-800);
-  --color-fg-3: var(--color-slate-700);
-  --color-fg-muted: var(--color-slate-600);
-  --color-fg-subtle: var(--color-slate-500);
-  --color-fg-faint: var(--color-slate-400);
+  --color-fg: #0c0f1d;
+  --color-fg-2: #181c2f;
+  --color-fg-3: #2a2f45;
+  --color-fg-muted: #464c64;
+  --color-fg-subtle: #575d75;
+  --color-fg-faint: #8a90a6;
 
-  --color-accent: var(--color-sky-600);
-  --color-accent-hover: var(--color-sky-700);
+  --color-accent: #3a47c6;
+  --color-accent-hover: #2b369f;
 
   /* Solid status colors (dots, bars, borders) and their readable text tones. */
   --color-ok: var(--color-emerald-500);
-  --color-ok-fg: var(--color-emerald-700);
+  /* -800 text tones: >= 4.5:1 on the fog canvas and muted wells, not just on white. */
+  --color-ok-fg: var(--color-emerald-800);
   --color-danger: var(--color-red-500);
   --color-danger-fg: var(--color-red-700);
   --color-warn: var(--color-amber-500);
-  --color-warn-fg: var(--color-amber-700);
+  --color-warn-fg: var(--color-amber-800);
 
-  --animate-chip-in: chip-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.2);
+
+  --animate-chip-in: chip-in 220ms var(--ease-spring);
+  --animate-word-in: word-in 900ms var(--ease-out-expo) both;
+  --animate-rise-in: rise-in 700ms var(--ease-out-expo) both;
+  --animate-toast-in: toast-in 520ms var(--ease-out-expo) both;
+  --animate-beam: beam 1.4s var(--ease-out-expo) both;
 
   @keyframes chip-in {
     from {
@@ -49,33 +63,92 @@
       transform: scale(1);
     }
   }
+
+  /* Vesper-style headline reveal: each word rises out of a soft blur. */
+  @keyframes word-in {
+    from {
+      opacity: 0;
+      filter: blur(10px);
+      transform: translateY(0.45em);
+    }
+    to {
+      opacity: 1;
+      filter: blur(0);
+      transform: none;
+    }
+  }
+
+  /* Uses the standalone translate/scale properties so it never fights a
+     `transform` set by the tilt utility once the entrance finishes. */
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      translate: 0 14px;
+      scale: 0.985;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+      scale: 1;
+    }
+  }
+
+  /* Toasts arrive from depth, tilted back like a card sliding off a wall. */
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: perspective(700px) translate3d(0, 24px, -80px) rotateX(24deg);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* A pulse of light travelling along the rail divider. */
+  @keyframes beam {
+    from {
+      opacity: 0;
+      transform: translate(var(--beam-from-x, -120%), var(--beam-from-y, 0));
+    }
+    30% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      transform: translate(var(--beam-to-x, 120%), var(--beam-to-y, 0));
+    }
+  }
 }
 
 @layer base {
   :root {
     color-scheme: light;
+    /* Strength of the decorative rail light (corridor, glows). Lower in light mode. */
+    --glow: 0.35;
   }
 
   /* Cascade layers put `base` after `theme`, so these win over the light values. */
   .dark {
     color-scheme: dark;
-    --color-canvas: var(--color-slate-950);
-    --color-surface: var(--color-slate-900);
-    --color-muted: var(--color-slate-800);
-    --color-line: var(--color-slate-800);
-    --color-line-strong: var(--color-slate-700);
-    --color-glass-edge: rgb(255 255 255 / 0.06);
+    --glow: 1;
+    --color-canvas: #07080d;
+    --color-surface: #0f111a;
+    --color-muted: #181b28;
+    --color-line: #1f2337;
+    --color-line-strong: #30364f;
+    --color-glass-edge: rgb(255 255 255 / 0.07);
 
-    --color-fg: var(--color-slate-100);
-    --color-fg-2: var(--color-slate-200);
-    --color-fg-3: var(--color-slate-300);
-    --color-fg-muted: var(--color-slate-400);
-    /* 70/30 slate-400/500: >= 4.5:1 on canvas, surface, and muted (WCAG AA). */
-    --color-fg-subtle: color-mix(in oklab, var(--color-slate-400) 70%, var(--color-slate-500));
-    --color-fg-faint: var(--color-slate-600);
+    --color-fg: #eceef6;
+    --color-fg-2: #d7dae7;
+    --color-fg-3: #babed1;
+    --color-fg-muted: #9ca1b8;
+    /* >= 4.5:1 on canvas, surface, and muted (WCAG AA). */
+    --color-fg-subtle: #8c91a9;
+    --color-fg-faint: #4c5169;
 
-    --color-accent: var(--color-sky-300);
-    --color-accent-hover: var(--color-sky-200);
+    --color-accent: #93a0ff;
+    --color-accent-hover: #b6beff;
 
     --color-ok: var(--color-emerald-400);
     --color-ok-fg: var(--color-emerald-300);
@@ -93,16 +166,15 @@
 
   body {
     @apply bg-canvas text-fg font-sans antialiased;
-    /* A faint accent glow at the top gives the glass panels something to blur. */
-    background-image: radial-gradient(
-      60rem 28rem at 50% -8rem,
-      color-mix(in oklab, var(--color-accent) 10%, transparent),
-      transparent
-    );
-    background-attachment: fixed;
     transition:
-      background-color 200ms ease,
-      color 200ms ease;
+      background-color 300ms ease,
+      color 300ms ease;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
 
   :focus-visible {
@@ -114,18 +186,326 @@
   }
 }
 
-/* Frosted panel: translucent surface, hairline border, top highlight.
-   Falls back to an opaque surface where backdrop-filter is unsupported. */
+/* Wide, tightly tracked display cut (Vesper typography). */
+@utility font-display {
+  font-family: var(--font-display);
+  font-stretch: 118%;
+  font-weight: 640;
+  letter-spacing: -0.035em;
+}
+
+/* Section kicker: a lit dot and a short tracked label. Used once per view, for
+   the endpoint the view talks to, so the label carries information. */
+@utility kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-fg-subtle);
+
+  &::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: var(--color-accent);
+    box-shadow: 0 0 calc(10px * var(--glow)) 1px var(--color-accent);
+  }
+}
+
+/* Slab: a translucent panel lit from the top edge, floating over the corridor.
+   Corners are bevelled (Lithium chamfer) where `corner-shape` is supported and
+   stay rounded elsewhere. Falls back to an opaque surface without backdrop-filter. */
 @utility glass {
   background-color: var(--color-surface);
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--color-accent) calc(7% * var(--glow)), transparent),
+    transparent 38%
+  );
   box-shadow:
     inset 0 1px 0 0 var(--color-glass-edge),
-    0 1px 2px 0 rgb(15 23 42 / 0.05);
+    0 1px 2px 0 rgb(8 10 20 / 0.06),
+    0 18px 40px -24px rgb(8 10 20 / 0.35);
+  corner-shape: bevel;
 
   @supports (backdrop-filter: blur(1px)) {
-    background-color: color-mix(in oklab, var(--color-surface) 72%, transparent);
-    backdrop-filter: blur(12px) saturate(140%);
+    background-color: color-mix(in oklab, var(--color-surface) 76%, transparent);
+    backdrop-filter: blur(16px) saturate(150%);
   }
+}
+
+/* Primary action: a lit signal key with a soft glow that grows on hover. */
+@utility btn-primary {
+  position: relative;
+  border-radius: 10px;
+  corner-shape: bevel;
+  background-color: var(--color-accent);
+  color: var(--color-canvas);
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.25),
+    0 0 0 1px color-mix(in oklab, var(--color-accent) 60%, transparent),
+    0 8px 24px -10px color-mix(in oklab, var(--color-accent) calc(90% * var(--glow)), transparent);
+  transition:
+    background-color 200ms ease,
+    box-shadow 300ms ease,
+    transform 200ms var(--ease-out-expo);
+
+  &:hover:not(:disabled) {
+    background-color: var(--color-accent-hover);
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 0.3),
+      0 0 0 1px var(--color-accent),
+      0 12px 32px -8px color-mix(in oklab, var(--color-accent) calc(70% * var(--glow) + 30%), transparent);
+  }
+
+  &:active:not(:disabled) {
+    transform: translateY(0) scale(0.98);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    background-color: var(--color-line-strong);
+    color: var(--color-fg-muted);
+    box-shadow: none;
+  }
+}
+
+/* Secondary action: an outlined key that lights its edge on hover. */
+@utility btn-ghost {
+  border-radius: 10px;
+  corner-shape: bevel;
+  color: var(--color-fg-2);
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  transition:
+    box-shadow 250ms ease,
+    color 200ms ease,
+    background-color 200ms ease;
+
+  &:hover:not(:disabled) {
+    color: var(--color-fg);
+    background-color: color-mix(in oklab, var(--color-accent) 7%, transparent);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklab, var(--color-accent) 70%, transparent),
+      0 0 18px -6px color-mix(in oklab, var(--color-accent) calc(80% * var(--glow)), transparent);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+/* Segmented control track, used for every toggle group in the console. */
+@utility segmented {
+  display: inline-flex;
+  border-radius: 12px;
+  corner-shape: bevel;
+  padding: 3px;
+  background-color: color-mix(in oklab, var(--color-muted) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+}
+
+@utility segment-on {
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  box-shadow:
+    inset 0 1px 0 0 var(--color-glass-edge),
+    0 0 0 1px color-mix(in oklab, var(--color-accent) 45%, transparent),
+    0 4px 14px -6px color-mix(in oklab, var(--color-accent) calc(70% * var(--glow)), transparent);
+}
+
+/* Inputs: recessed wells that light up when focused. */
+@utility well {
+  background-color: color-mix(in oklab, var(--color-canvas) 80%, transparent);
+  box-shadow: inset 0 1px 3px 0 rgb(8 10 20 / 0.12);
+  border: 1px solid var(--color-line);
+  transition:
+    border-color 200ms ease,
+    box-shadow 250ms ease;
+
+  &:focus,
+  &:focus-visible {
+    outline: none;
+    border-color: color-mix(in oklab, var(--color-accent) 70%, transparent);
+    box-shadow:
+      inset 0 1px 3px 0 rgb(8 10 20 / 0.12),
+      0 0 0 3px color-mix(in oklab, var(--color-accent) 18%, transparent),
+      0 0 24px -8px color-mix(in oklab, var(--color-accent) calc(70% * var(--glow)), transparent);
+  }
+}
+
+/* Pointer-tracked tilt with a moving specular highlight (see lib/motion.js).
+   The element needs `position: relative`; the sheen sits in ::after. */
+@utility tilt {
+  transform: perspective(1100px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 500ms var(--ease-out-expo);
+
+  &[data-tilting] {
+    transition: transform 120ms linear;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    corner-shape: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 400ms ease;
+    background: radial-gradient(
+      28rem circle at var(--mx, 50%) var(--my, 0%),
+      color-mix(in oklab, var(--color-accent) calc(12% * var(--glow) + 4%), transparent),
+      transparent 60%
+    );
+  }
+
+  &[data-tilting]::after {
+    opacity: 1;
+  }
+}
+
+/* Stagger helper: children of `.stagger` rise in one after another. Set --i per child. */
+@utility stagger {
+  & > * {
+    animation: var(--animate-rise-in);
+    animation-delay: calc(var(--i, 0) * 70ms + 160ms);
+  }
+}
+
+/* ---------- Corridor backdrop (Lithium depth), see components/Backdrop.jsx ---------- */
+
+.corridor {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  perspective: 520px;
+  perspective-origin: 50% 34%;
+  /* Keep the centre, where content sits, calm. */
+  mask-image: radial-gradient(130% 95% at 50% 28%, transparent 16%, #000 72%);
+  opacity: calc(0.45 + 0.55 * var(--glow));
+}
+
+.corridor-plane {
+  position: absolute;
+  left: -50%;
+  width: 200%;
+  height: 160vh;
+  overflow: hidden;
+}
+
+.corridor-floor {
+  top: 34%;
+  transform-origin: top center;
+  transform: rotateX(84deg);
+}
+
+.corridor-ceiling {
+  bottom: 66%;
+  transform-origin: bottom center;
+  transform: rotateX(-84deg);
+}
+
+.corridor-grid {
+  position: absolute;
+  inset: -6rem 0 0;
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--color-accent) 24%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--color-accent) 24%, transparent) 1px, transparent 1px);
+  background-size: 6rem 6rem;
+  animation: corridor-drift 9s linear infinite;
+}
+
+.corridor-ceiling .corridor-grid {
+  animation-direction: reverse;
+  opacity: 0.5;
+}
+
+@keyframes corridor-drift {
+  to {
+    transform: translateY(6rem);
+  }
+}
+
+/* Converging edge lights and the vanishing-point bloom. */
+.corridor-rails {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.corridor-bloom {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  width: 48rem;
+  height: 20rem;
+  translate: -50% -50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--color-accent) calc(28% * var(--glow)), transparent),
+    transparent
+  );
+  animation: bloom-breathe 7s ease-in-out infinite;
+}
+
+@keyframes bloom-breathe {
+  50% {
+    opacity: 0.6;
+    scale: 1.08 1;
+  }
+}
+
+/* Drifting motes of light. */
+.corridor-mote {
+  position: absolute;
+  bottom: -2vh;
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--color-accent);
+  box-shadow: 0 0 8px 1px var(--color-accent);
+  opacity: 0;
+  animation: mote-rise var(--d, 14s) linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+@keyframes mote-rise {
+  10% {
+    opacity: calc(0.7 * var(--glow));
+  }
+  80% {
+    opacity: calc(0.5 * var(--glow));
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--drift, 2rem), -104vh);
+  }
+}
+
+/* Lit rail under the active nav tab (Vesper capability lines). */
+.nav-rail {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  width: var(--w, 0px);
+  translate: var(--x, 0px) 0;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, var(--color-accent) 20%, var(--color-accent) 80%, transparent);
+  box-shadow: 0 0 calc(14px * var(--glow)) 1px var(--color-accent);
+  transition:
+    translate 550ms var(--ease-out-expo),
+    width 550ms var(--ease-out-expo);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -133,6 +513,15 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
+  }
+
+  /* Ambient motion stops entirely; the corridor stays as a still image. */
+  .corridor-grid,
+  .corridor-bloom,
+  .corridor-mote {
+    animation: none !important;
   }
 }

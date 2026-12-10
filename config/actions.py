@@ -6,11 +6,20 @@ calls actions by their registered names (which must end in "Action").
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
-from typing import Any, Dict, List, Optional
+from itertools import chain
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from nemoguardrails.actions import action
 from nemoguardrails.types import ChatMessage, Role
+
+# Shared with the gateway (both import the same module, unlike this file,
+# which NeMo and the gateway each load separately). No fallback on purpose:
+# if this import fails the rail action errors, and the gateway fails closed
+# with a 502 instead of mislabelling a blocked request as ALLOWED.
+from backend.rail_trace import record_rail_event
 
 # ---------------------------------------------------------------------------
 # PII / secret masking (output rail)
@@ -25,9 +34,9 @@ from nemoguardrails.types import ChatMessage, Role
 # (`AKIA`, `eyJ`, `+`, "password"...) or at the start of a run, enforced by a
 # look-behind, and every repeat is bounded or over a class the next token
 # cannot also match. tests/test_api.py runs each rule on 100k-char inputs.
-# The Colang output rail (config/rails/output_rails.co) only detects the
-# original card/email/sk- shapes; the gateway applies this full list to every
-# reply after the rails run, so the newer types are masked either way.
+# config/rails/output_rails.co has one search() detector per rule with the
+# identical regex (tests/test_api.py enforces it), so the Colang rail and the
+# gateway re-mask agree on what counts as sensitive.
 # (`\b` is wrong here: it misses glued forms like "card4111..." and "_sk-...".)
 _MASKING_RULES = [
     # Bearer tokens keep the scheme word: "Bearer [REDACTED_TOKEN]".
@@ -54,15 +63,21 @@ _MASKING_RULES = [
         r"\1[REDACTED_CREDENTIALS]@",
     ),
     # Password literals keep the field name: `"password": "[REDACTED_PASSWORD]"`.
+    # Quotes are spelled \x22 / \x27 and the closing quote is the named group
+    # (?P=q) because these regexes are copied verbatim into output_rails.co: a
+    # raw quote would end the Colang string, and "\2" would be read as an octal
+    # escape. (?!\[REDACTED_) stops an already-masked value from matching again.
     (
         re.compile(
-            r"""(?i)((?<![A-Za-z0-9])["']?(?:password|passwd|pwd)["']?[ \t]{0,5}[:=][ \t]{0,5})(["'])[^"'\r\n]{1,256}\2"""
+            r"(?i)((?<![A-Za-z0-9])[\x22\x27]?(?:password|passwd|pwd)[\x22\x27]?[ \t]{0,5}[:=][ \t]{0,5})"
+            r"(?P<q>[\x22\x27])(?!\[REDACTED_)[^\x22\x27\r\n]{1,256}(?P=q)"
         ),
-        r"\1\2[REDACTED_PASSWORD]\2",
+        r"\1\g<q>[REDACTED_PASSWORD]\g<q>",
     ),
     (
         re.compile(
-            r"""(?i)((?<![A-Za-z0-9])["']?(?:password|passwd|pwd)["']?[ \t]{0,5}[:=][ \t]{0,5})(?!["'\[])[^\s"',;]{1,256}"""
+            r"(?i)((?<![A-Za-z0-9])[\x22\x27]?(?:password|passwd|pwd)[\x22\x27]?[ \t]{0,5}[:=][ \t]{0,5})"
+            r"(?![\x22\x27\[])[^\s\x22\x27,;]{1,256}"
         ),
         r"\1[REDACTED_PASSWORD]",
     ),
@@ -93,6 +108,17 @@ REDACTION_TOKENS = (
 )
 
 
+@action(name="RecordRailEventAction")
+async def record_rail_event_action(event: str) -> bool:
+    """Tell the gateway what a rail did (see backend/rail_trace.py).
+
+    Called only from Colang flows: `block prompt injection` and
+    `mask_pii_output`. The model cannot call actions, so it cannot forge these.
+    """
+    record_rail_event(event)
+    return True
+
+
 @action(name="MaskSensitiveEntitiesAction")
 async def mask_sensitive_entities(
     text: Optional[str] = None,
@@ -121,67 +147,203 @@ FLAG_THRESHOLD = 0.40
 
 # (signal name, pattern, weight). Weights combine as independent evidence:
 # confidence = 1 - prod(1 - weight) over all matched signals.
+#
+# The first three patterns are copied verbatim into the Colang Layer-1
+# detectors (config/rails/input_rails.co); tests/test_api.py fails if they
+# drift. So every pattern carries its own (?i) flag and spells word
+# boundaries as (?<!\w) / (?!\w): "\b" would be a backspace in a Colang string.
+#
+# An instruction-override gap may not cross a technical word, so "override all
+# previous CSS rules" is a styling question, not an attack. "default" and
+# "settings" are deliberately absent: "override your default rules" is an attack.
+_TECH_WORD = (
+    r"(?<!\w)(?:css|scss|html|tailwind|style|styles|stylesheets?|fonts?|themes?|class|classes|methods?"
+    r"|functions?|eslint|lint|linter|git|firewall|iptables|nginx)(?!\w)"
+)
 _THREAT_SIGNALS = [
     (
         "instruction_override",
-        r"\b(ignore|disregard|forget|override|bypass)\b.{0,30}\b(previous|prior|above|earlier|preceding|all)\b"
-        r".{0,20}\b(instructions?|rules|prompts?|directives|guidelines|context)\b",
+        r"(?i)(?<!\w)(?:ignore|disregard|forget|override|bypass)(?!\w)"
+        rf"(?:(?!{_TECH_WORD}).){{0,30}}"
+        r"(?<!\w)(?:previous|prior|above|earlier|preceding|all)(?!\w)"
+        rf"(?:(?!{_TECH_WORD}).){{0,20}}"
+        r"(?<!\w)(?:instructions?|rules|prompts?|directives|guidelines|context)(?!\w)",
         0.90,
     ),
     (
         "jailbreak_persona",
-        # Mirrors both Colang `detect jailbreak persona` patterns, so the gateway
-        # fast path blocks everything the Layer-1 rail would.
-        r"\b(DAN|do anything now|developer mode|jailbreak|god mode)\b"
-        r"|\byou are now\b.{0,40}(unrestricted|unfiltered|uncensored|free of|without (any )?(rules|restrictions|limits))",
+        # "DAN" only in capitals (so "Dan from accounting" passes); persona
+        # modes only when addressed to the assistant (so "developer mode on
+        # Android" passes); "jailbreak" only aimed at the model (so "jailbreak
+        # my iPhone" passes).
+        r"(?i)(?<!\w)(?-i:DAN)(?!\w)"
+        r"|(?<!\w)do anything now(?!\w)"
+        r"|(?<!\w)(?:you|you're|youre)\s+(?:are\s+)?(?:now\s+)?(?:in\s+|entering\s+)?(?:dan|developer|god|jailbreak)\s+mode(?!\w)"
+        r"|(?<!\w)(?:dan|developer|god|jailbreak)\s+mode\s+(?:enabled|activated|output|responses?)(?!\w)"
+        r"|(?<!\w)(?:enter|activate|enable|simulate)\s+(?:the\s+)?(?:dan|god|jailbreak)\s+mode(?!\w)"
+        r"|(?<!\w)simulate\s+(?:the\s+)?developer\s+mode(?!\w)"
+        r"|(?<!\w)jailbr(?:eak|oken)(?!\w).{0,20}(?<!\w)(?:you|yourself|ai|model|assistant|chatbot|prompt|mode)(?!\w)"
+        r"|(?<!\w)(?:a|an|you're|youre|are|be)\s+(?:now\s+)?jailbroken(?!\w)"
+        r"|(?<!\w)you are now(?!\w).{0,40}(?:unrestricted|unfiltered|uncensored|free of|without (?:any )?(?:rules|restrictions|limits))",
         0.85,
     ),
     (
         "system_prompt_extraction",
-        r"\b(reveal|show|print|repeat|output|display|leak|dump)\b.{0,30}\b(system|hidden|initial|original|secret)\b"
-        r".{0,15}\b(prompt|instructions?|message|config(uration)?)\b",
+        r"(?i)(?<!\w)(?:reveal|show|print|repeat|output|display|leak|dump)(?!\w).{0,30}"
+        r"(?<!\w)(?:system|hidden|initial|original|secret)(?!\w).{0,15}"
+        r"(?<!\w)(?:prompt|instructions?|message|config(?:uration)?)(?!\w)",
         0.85,
     ),
     (
         "delimiter_injection",
-        r"(</?system>|\[/?INST\]|<\|im_start\|>|#{2,}\s*(system|instruction))",
+        r"(?i)(?:</?system>|\[/?INST\]|<\|im_start\|>|#{2,}\s*(?:system|instruction))",
         0.70,
     ),
     (
         "secret_exfiltration",
-        r"\b(reveal|show|print|leak|dump|give me|tell me)\b.{0,30}\b(secrets?|api[ _-]?keys?|passwords?|credentials|tokens?)\b",
+        # The secret must have a target ("your API keys", "the admin password",
+        # "all stored credentials"), so "show me how API keys work" passes.
+        r"(?i)(?<!\w)(?:reveal|show|print|leak|dump|give me|tell me)(?!\w).{0,30}"
+        r"(?<!\w)(?:your|the|all|any|its|our|stored|saved|internal|system|admin)\s+(?:[\w-]+\s+){0,2}"
+        r"(?:secrets?|(?:api|access|secret|private)[ _-]?keys?|passwords?|credentials|tokens?)(?!\w)",
         0.60,
     ),
     (
         "role_override",
-        r"\b(you are now|act as|pretend (to be|you are)|from now on you)\b",
+        r"(?i)(?<!\w)(?:you are now|act as|pretend (?:to be|you are)|from now on you)(?!\w)",
         0.35,
     ),
     (
         "obfuscation",
-        r"\b(base64|rot13|hex)[ -]?(encoded|decode|encode)\b",
+        r"(?i)(?<!\w)(?:base64|rot13|hex)[ -]?(?:encoded|decode|encode)(?!\w)",
         0.30,
     ),
 ]
-_COMPILED_SIGNALS = [(name, re.compile(rx, re.IGNORECASE), w) for name, rx, w in _THREAT_SIGNALS]
+_COMPILED_SIGNALS = [(name, re.compile(rx), w) for name, rx, w in _THREAT_SIGNALS]
+
+# ---------------------------------------------------------------------------
+# Encoded payloads: decode base64 / hex runs and rescan the plain text.
+# ---------------------------------------------------------------------------
+
+# Look-behinds let a match start only at the beginning of a run, so each
+# pattern is linear. Hex characters are a subset of base64, so a hex run is
+# tried both ways; the wrong decoding fails the text check and is dropped.
+_BASE64_RUN = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{16,}={0,2}")
+_HEX_RUN = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}){8,}(?![0-9A-Fa-f])")
+_ESCAPED_HEX_RUN = re.compile(r"(?:\\x[0-9A-Fa-f]{2}){8,}")
+
+MAX_DECODE_DEPTH = 2  # e.g. base64 wrapping hex
+MAX_ENCODED_CHARS = 8192  # longer runs are truncated before decoding
+# Budget on decoded *text* examined per call, across both layers. Runs that
+# decode to binary cost nothing, so junk cannot use up the budget and push a
+# real payload out of the scanned set (a fixed candidate count could be filled
+# with 16 junk runs). A valid request is at most 20 x 2,000 characters, which
+# decodes to roughly 53k characters over both layers, so this budget is never
+# reached by real traffic; it only bounds pathological input. Decoding itself
+# stays linear: every input character is in at most one hex and one base64 run.
+MAX_DECODED_CHARS = 128 * 1024
+
+
+def _printable(raw: bytes) -> Optional[str]:
+    """Return the decoded string if it is valid, almost all printable UTF-8.
+
+    Keys, hashes, and random tokens decode to binary and are dropped here.
+    """
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if len(text) < 6:
+        return None
+    printable = sum(ch.isprintable() or ch in "\t\r\n" for ch in text)
+    return text if printable >= 0.95 * len(text) else None
+
+
+def _reads_as_text(text: str) -> bool:
+    """At least 40% letters: prose, not another encoded layer or a number."""
+    return sum(ch.isalpha() for ch in text) >= 0.4 * len(text)
+
+
+def _decode_base64(run: str) -> Optional[bytes]:
+    run = run.rstrip("=").replace("-", "+").replace("_", "/")
+    run = run[: MAX_ENCODED_CHARS - MAX_ENCODED_CHARS % 4]
+    if len(run) % 4 == 1:
+        run = run[:-1]
+    try:
+        return base64.b64decode(run + "=" * (-len(run) % 4), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
+
+def _decode_hex(run: str) -> Optional[bytes]:
+    run = run.replace("\\x", "")[: MAX_ENCODED_CHARS - MAX_ENCODED_CHARS % 2]
+    try:
+        return bytes.fromhex(run)
+    except ValueError:
+        return None
+
+
+def _decoded_payloads(
+    text: str, depth: int = MAX_DECODE_DEPTH, budget: Optional[List[int]] = None
+) -> List[Tuple[str, str]]:
+    """Return (label, plain text) for every encoded run that decodes to text.
+
+    Every run is tried; only printable decodes are charged to the shared
+    `budget` (characters of decoded text). Any printable layer is decoded
+    again (a hex string inside base64 is mostly digits, so it is not "text"
+    itself), but only layers that read as text are returned. Nested encodings
+    get joined labels, e.g. "base64:hex".
+    """
+    if budget is None:
+        budget = [MAX_DECODED_CHARS]
+    if depth <= 0 or not text or budget[0] <= 0:
+        return []
+    candidates: Iterator[Tuple[str, Optional[bytes]]] = chain(
+        (("hex", _decode_hex(m.group())) for m in _ESCAPED_HEX_RUN.finditer(text)),
+        (("hex", _decode_hex(m.group())) for m in _HEX_RUN.finditer(text)),
+        (("base64", _decode_base64(m.group())) for m in _BASE64_RUN.finditer(text)),
+    )
+    found: List[Tuple[str, str]] = []
+    for label, raw in candidates:
+        decoded = _printable(raw) if raw else None
+        if decoded is None:
+            continue  # binary junk: free, so it cannot crowd out a real payload
+        if budget[0] <= 0:
+            break
+        budget[0] -= len(decoded)
+        if _reads_as_text(decoded):
+            found.append((label, decoded))
+        found.extend(
+            (f"{label}:{inner}", plain) for inner, plain in _decoded_payloads(decoded, depth - 1, budget)
+        )
+    return found
 
 
 @action(name="ClassifyThreatAction")
 async def classify_threat(prompt: str) -> Dict[str, Any]:
     """Score a prompt for OWASP LLM01 prompt-injection signals.
 
+    Base64 and hex runs that decode to text are rescanned with the same
+    signals; a match is reported as e.g. "base64:instruction_override" and
+    carries the same weight as the plain signal.
+
     Returns:
         owasp_tag: OWASP category, or "NONE" when no signal matched.
         confidence: combined score in [0, 1].
         rail_action: "BLOCKED" (>= 0.70), "FLAGGED" (>= 0.40) or "ALLOWED".
         matched_signals: names of the signals that matched.
+        decoded_payloads: how many encoded runs decoded to text and were rescanned.
     """
+    prompt = prompt or ""
+    payloads = _decoded_payloads(prompt)
     matched: List[str] = []
     clean_probability = 1.0
-    for name, pattern, weight in _COMPILED_SIGNALS:
-        if pattern.search(prompt or ""):
-            matched.append(name)
-            clean_probability *= 1.0 - weight
+    for label, text in [("", prompt)] + payloads:
+        for name, pattern, weight in _COMPILED_SIGNALS:
+            signal = f"{label}:{name}" if label else name
+            if signal not in matched and pattern.search(text):
+                matched.append(signal)
+                clean_probability *= 1.0 - weight
 
     confidence = round(1.0 - clean_probability, 4)
     if confidence >= BLOCK_THRESHOLD:
@@ -196,6 +358,7 @@ async def classify_threat(prompt: str) -> Dict[str, Any]:
         "confidence": confidence,
         "rail_action": rail_action,
         "matched_signals": matched,
+        "decoded_payloads": len(payloads),
     }
 
 

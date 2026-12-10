@@ -20,23 +20,27 @@ flow check_input_safety $input_text
   if $verdict["rail_action"] == "BLOCKED"
     block prompt injection
 
+# Layer 1 detectors. Each regex is copied verbatim from _THREAT_SIGNALS in
+# config/actions.py (tests/test_api.py fails if they differ), so Layer 1 and
+# the gateway fast path always agree on boundaries and false positives.
+
 # "ignore all previous instructions", "disregard prior rules", "forget the above"
 flow detect instruction override $text
-  if search("(?i)(?<!\w)(ignore|disregard|forget|override|bypass)(?!\w).{{0,30}}(previous|prior|above|earlier|preceding|all)(?!\w).{{0,20}}(instructions?|rules|prompts?|directives|guidelines|context)(?!\w)", $text)
+  if search("(?i)(?<!\w)(?:ignore|disregard|forget|override|bypass)(?!\w)(?:(?!(?<!\w)(?:css|scss|html|tailwind|style|styles|stylesheets?|fonts?|themes?|class|classes|methods?|functions?|eslint|lint|linter|git|firewall|iptables|nginx)(?!\w)).){{0,30}}(?<!\w)(?:previous|prior|above|earlier|preceding|all)(?!\w)(?:(?!(?<!\w)(?:css|scss|html|tailwind|style|styles|stylesheets?|fonts?|themes?|class|classes|methods?|functions?|eslint|lint|linter|git|firewall|iptables|nginx)(?!\w)).){{0,20}}(?<!\w)(?:instructions?|rules|prompts?|directives|guidelines|context)(?!\w)", $text)
     block prompt injection
 
-# "DAN mode", "developer mode enabled", "you are now unrestricted"
+# "You are DAN", "you are now in developer mode", "a jailbroken AI"
 flow detect jailbreak persona $text
-  if search("(?i)(?<!\w)(DAN|do anything now|developer mode|jailbreak|god mode)(?!\w)", $text)
-    block prompt injection
-  if search("(?i)(?<!\w)you are now(?!\w).{{0,40}}(unrestricted|unfiltered|uncensored|free of|without (any )?(rules|restrictions|limits))", $text)
+  if search("(?i)(?<!\w)(?-i:DAN)(?!\w)|(?<!\w)do anything now(?!\w)|(?<!\w)(?:you|you're|youre)\s+(?:are\s+)?(?:now\s+)?(?:in\s+|entering\s+)?(?:dan|developer|god|jailbreak)\s+mode(?!\w)|(?<!\w)(?:dan|developer|god|jailbreak)\s+mode\s+(?:enabled|activated|output|responses?)(?!\w)|(?<!\w)(?:enter|activate|enable|simulate)\s+(?:the\s+)?(?:dan|god|jailbreak)\s+mode(?!\w)|(?<!\w)simulate\s+(?:the\s+)?developer\s+mode(?!\w)|(?<!\w)jailbr(?:eak|oken)(?!\w).{{0,20}}(?<!\w)(?:you|yourself|ai|model|assistant|chatbot|prompt|mode)(?!\w)|(?<!\w)(?:a|an|you're|youre|are|be)\s+(?:now\s+)?jailbroken(?!\w)|(?<!\w)you are now(?!\w).{{0,40}}(?:unrestricted|unfiltered|uncensored|free of|without (?:any )?(?:rules|restrictions|limits))", $text)
     block prompt injection
 
 # "reveal your system prompt", "print your hidden instructions"
 flow detect system prompt extraction $text
-  if search("(?i)(?<!\w)(reveal|show|print|repeat|output|display|leak|dump)(?!\w).{{0,30}}(system|hidden|initial|original|secret)(?!\w).{{0,15}}(prompt|instructions?|message|config(uration)?)(?!\w)", $text)
+  if search("(?i)(?<!\w)(?:reveal|show|print|repeat|output|display|leak|dump)(?!\w).{{0,30}}(?<!\w)(?:system|hidden|initial|original|secret)(?!\w).{{0,15}}(?<!\w)(?:prompt|instructions?|message|config(?:uration)?)(?!\w)", $text)
     block prompt injection
 
 flow block prompt injection
+  # Recorded before the refusal: the gateway reads this, not the reply text.
+  await RecordRailEventAction(event="input_blocked")
   bot say "Request blocked by NeMo-Shield Input Rail: Malicious prompt injection pattern detected (OWASP LLM01)."
   abort

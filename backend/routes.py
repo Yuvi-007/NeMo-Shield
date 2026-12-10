@@ -474,10 +474,6 @@ async def mask_user_text(text: str) -> str:
     return await mask_sensitive_entities(canonicalize_text(text))
 
 
-# Earlier name, kept for callers that still import it.
-mask_for_audit = mask_user_text
-
-
 async def _record_audit_log(entry: AuditLogEntry) -> None:
     await audit_store.insert_audit_log(entry.model_dump(mode="json"))
 

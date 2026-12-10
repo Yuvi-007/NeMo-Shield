@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="NeMo-Shield: a safety gateway for AI apps">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="42%" r="55%">
+      <stop offset="0" stop-color="#3a47c6" stop-opacity=".55"/>
+      <stop offset=".45" stop-color="#1a1f4a" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#07080d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#93a0ff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#93a0ff" stop-opacity=".55"/>
+    </linearGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#c9cfff"/>
+    </linearGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#07080d" stop-opacity="0"/><stop offset=".45" stop-color="#07080d" stop-opacity=".82"/><stop offset="1" stop-color="#07080d" stop-opacity=".92"/></linearGradient>
+    <clipPath id="frame"><rect width="1280" height="420" rx="22"/></clipPath>
+  </defs>
+  <style>
+    .gate { fill: none; stroke: #93a0ff; stroke-width: 1.6; transform-box: view-box; transform-origin: 640px 168px;
+            animation: fly 6s linear infinite; opacity: 0; }
+    .g2 { animation-delay: -1s } .g3 { animation-delay: -2s } .g4 { animation-delay: -3s }
+    .g5 { animation-delay: -4s } .g6 { animation-delay: -5s }
+    @keyframes fly {
+      0%   { transform: scale(.06); opacity: 0 }
+      15%  { opacity: .55 }
+      100% { transform: scale(2.6); opacity: 0 }
+    }
+    .ray { stroke: #93a0ff; stroke-opacity: .16; stroke-width: 1 }
+    .mark { transform-box: view-box; transform-origin: 640px 168px; animation: breathe 3s ease-in-out infinite }
+    @keyframes breathe { 0%,100% { transform: scale(1) } 50% { transform: scale(1.06) } }
+    .halo { transform-box: view-box; transform-origin: 640px 168px; animation: halo 3s ease-out infinite }
+    @keyframes halo { 0% { transform: scale(.8); opacity: .8 } 100% { transform: scale(1.9); opacity: 0 } }
+    .t { font-family: 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif }
+    @media (prefers-reduced-motion: reduce) { .gate, .mark, .halo { animation: none } .gate { opacity: .25 } }
+  </style>
+
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="420" fill="#07080d"/>
+    <rect width="1280" height="420" fill="url(#glow)"/>
+
+    <!-- perspective rails converging on the shield -->
+    <g class="ray">
+      <line x1="640" y1="168" x2="-200" y2="420"/><line x1="640" y1="168" x2="160" y2="420"/>
+      <line x1="640" y1="168" x2="420" y2="420"/><line x1="640" y1="168" x2="860" y2="420"/>
+      <line x1="640" y1="168" x2="1120" y2="420"/><line x1="640" y1="168" x2="1480" y2="420"/>
+      <line x1="640" y1="168" x2="-200" y2="-40"/><line x1="640" y1="168" x2="1480" y2="-40"/>
+      <line x1="640" y1="168" x2="-200" y2="168"/><line x1="640" y1="168" x2="1480" y2="168"/>
+    </g>
+    <path d="M0 420 L640 168 L1280 420 Z" fill="url(#floor)" opacity=".08"/>
+
+    <!-- bevelled gates flying toward the viewer: the request corridor -->
+    <g>
+      <path class="gate g1" d="M520 88 H760 L800 128 V208 L760 248 H520 L480 208 V128 Z"/>
+      <path class="gate g2" d="M520 88 H760 L800 128 V208 L760 248 H520 L480 208 V128 Z"/>
+      <path class="gate g3" d="M520 88 H760 L800 128 V208 L760 248 H520 L480 208 V128 Z"/>
+      <path class="gate g4" d="M520 88 H760 L800 128 V208 L760 248 H520 L480 208 V128 Z"/>
+      <path class="gate g5" d="M520 88 H760 L800 128 V208 L760 248 H520 L480 208 V128 Z"/>
+      <path class="gate g6" d="M520 88 H760 L800 128 V208 L760 248 H520 L480 208 V128 Z"/>
+    </g>
+
+    <!-- prompts travelling in: two pass (green), one is stopped at the shield (red) -->
+    <circle r="4" fill="#34d399">
+      <animateMotion dur="3s" repeatCount="indefinite" path="M60 400 L640 168"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.85;1" dur="3s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="4" fill="#34d399">
+      <animateMotion dur="3.6s" begin="-1.4s" repeatCount="indefinite" path="M1240 400 L640 168"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.85;1" dur="3.6s" begin="-1.4s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="5" fill="#f87171">
+      <animateMotion dur="2.4s" begin="-.6s" repeatCount="indefinite" keyTimes="0;.8;1" keyPoints="0;.86;.86" calcMode="linear" path="M1240 20 L640 168"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.8;1" dur="2.4s" begin="-.6s" repeatCount="indefinite"/>
+    </circle>
+
+    <!-- shield mark -->
+    <circle class="halo" cx="640" cy="168" r="58" fill="none" stroke="#93a0ff" stroke-width="2"/>
+    <g class="mark">
+      <path d="M612 120 H668 L690 142 V194 L668 216 H612 L590 194 V142 Z" fill="#93a0ff" fill-opacity=".14" stroke="#93a0ff" stroke-opacity=".7" stroke-width="2"/>
+      <path d="M612 120 H668 L690 142 V194 L668 216 H612 L590 194 V142 Z" fill="none" stroke="#93a0ff" stroke-width="6" opacity=".35" filter="url(#blur)"/>
+      <g transform="translate(616 144) scale(2)" fill="none" stroke="#b6beff">
+        <path d="M12 2.5 4 5.5v6c0 4.6 3.3 8.6 8 10 4.7-1.4 8-5.4 8-10v-6l-8-3Z" stroke-width="1.5"/>
+        <path d="M6.5 12h11" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M12 7.5v9" stroke-width="1.5" stroke-opacity=".45"/>
+      </g>
+    </g>
+
+    <rect y="236" width="1280" height="184" fill="url(#fade)"/>
+    <!-- title -->
+    <text class="t" x="640" y="312" text-anchor="middle" font-size="64" font-weight="700" letter-spacing="-1" fill="url(#title)">NeMo-Shield</text>
+    <text class="t" x="640" y="356" text-anchor="middle" font-size="22" fill="#babed1">Runtime guardrails for LLM apps · built on NVIDIA NeMo Guardrails (Colang 2.x)</text>
+    <rect x="1" y="1" width="1278" height="418" rx="21" fill="none" stroke="#ffffff" stroke-opacity=".07"/>
+  </g>
+</svg>

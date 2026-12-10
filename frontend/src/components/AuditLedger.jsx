@@ -4,17 +4,20 @@ import { countRedactions } from '../lib/redactions'
 import { getAuditLogs, onAdminKeyChange } from '../services/api'
 import AdminErrorBanner from './AdminErrorBanner'
 import CopyButton from './CopyButton'
+import { isAccessError } from '../lib/adminAccess'
+import LockedState from './LockedState'
+import OutputMeaning from './OutputMeaning'
+import PageIntro from './PageIntro'
 import PiiInspector, { RedactionPills } from './PiiInspector'
 import { FlagBadges } from './ThreatSignals'
 import VerdictChip from './VerdictChip'
-import ViewHeader from './ViewHeader'
 
 const FILTERS = [
-  { id: 'ALL', label: 'All' },
-  { id: 'INPUT_BLOCKED', label: 'Input blocked' },
-  { id: 'ALLOWED', label: 'Allowed' },
-  { id: 'OUTPUT_ALTERED', label: 'Output altered' },
-  { id: 'ERROR', label: 'Error' },
+  { id: 'ALL', label: 'All', hint: 'Every request, newest first.' },
+  { id: 'INPUT_BLOCKED', label: 'Input blocked', hint: 'Attacks that were stopped before the AI saw them.' },
+  { id: 'ALLOWED', label: 'Allowed', hint: 'Safe requests that passed through unchanged.' },
+  { id: 'OUTPUT_ALTERED', label: 'Output altered', hint: 'Replies where private data was hidden before delivery.' },
+  { id: 'ERROR', label: 'Error', hint: 'Requests refused because a safety check failed (fail closed).' },
 ]
 
 const PAGE_SIZE = 100
@@ -107,13 +110,24 @@ export default function AuditLedger() {
   const rows = records.map((r) => ({ record: r, redactions: countRedactions(r.prompt, r.reply) }))
   const visible = redactedOnly ? rows.filter((row) => Object.keys(row.redactions).length) : rows
   const redactedCount = rows.filter((row) => Object.keys(row.redactions).length).length
+  const locked = isAccessError(error)
+  const activeFilter = FILTERS.find((f) => f.id === filter)
 
   return (
     <div className="space-y-6">
-      <ViewHeader
+      <PageIntro
+        id="audit"
         kicker="GET /api/v1/audit/logs"
-        title="Audit ledger"
-        description={<p>The most recent {PAGE_SIZE} guarded requests, newest first.</p>}
+        title="Audit Ledger"
+        lead={`A permanent record of the last ${PAGE_SIZE} requests, newest first, with private data already masked. Open any row to see exactly what was hidden and why.`}
+        what="Every message that goes through NeMo-Shield is written down here: when it arrived, what was asked, what was answered, and what the guardrails decided. Emails, card numbers and keys are masked before anything is saved."
+        why="When something goes wrong, or an auditor asks, you need proof of what your AI said and why. A ledger that never stores raw private data lets you keep that proof without creating a new privacy risk."
+        steps={[
+          'Unlock the page with the admin key, if you have not already.',
+          'Use the filter buttons to show only blocked, allowed, altered or failed requests.',
+          'Click the time on any row to open the inspector and see what was masked.',
+          'Press Export Audit JSON to download the records you are looking at.',
+        ]}
       >
         <button type="button" onClick={() => load(filter)} disabled={loading} className="btn-ghost px-3.5 py-2 text-sm">
           Reload
@@ -126,7 +140,12 @@ export default function AuditLedger() {
         >
           Export Audit JSON
         </button>
-      </ViewHeader>
+      </PageIntro>
+
+      {locked ? (
+        <LockedState error={error} feature="The Audit Ledger" onRetry={() => load(filter)} />
+      ) : (
+        <>
 
       <div
         role="radiogroup"
@@ -167,6 +186,9 @@ export default function AuditLedger() {
           {loading ? 'Loading…' : `${visible.length} records · ${redactedCount} with redactions`}
         </span>
       </div>
+      <p className="-mt-3 text-xs text-fg-muted">
+        Showing: <span className="font-medium text-fg-2">{activeFilter.label}.</span> {activeFilter.hint}
+      </p>
 
       <AdminErrorBanner error={error} onRetry={() => load(filter)} />
 
@@ -234,7 +256,10 @@ export default function AuditLedger() {
                 {expanded === r.id && (
                   <tr id={`inspect-${r.id}`} className="bg-muted/30 shadow-[inset_2px_0_0_var(--color-accent)]">
                     <td colSpan={7} className="animate-rise-in px-5 py-5">
-                      <PiiInspector record={r} />
+                      <div className="space-y-4">
+                        <OutputMeaning response={r} />
+                        <PiiInspector record={r} />
+                      </div>
                     </td>
                   </tr>
                 )}
@@ -252,11 +277,18 @@ export default function AuditLedger() {
         {!loading && !error && records.length === 0 && (
           <p className="px-4 py-10 text-center text-sm text-fg-subtle">
             {filter === 'ALL'
-              ? 'No requests logged yet. Send a prompt from the Playground to create the first entry.'
-              : `No ${filter} records. Choose another filter or run a matching prompt.`}
+              ? 'The ledger is empty. Send any message from the Live Playground and it will appear here within a second.'
+              : `No “${activeFilter.label}” records yet. Choose another filter, or run a matching prompt in the Playground.`}
+          </p>
+        )}
+        {loading && records.length === 0 && (
+          <p className="px-4 py-10 text-center text-sm text-fg-subtle" role="status">
+            Loading the latest records…
           </p>
         )}
       </div>
+        </>
+      )}
     </div>
   )
 }

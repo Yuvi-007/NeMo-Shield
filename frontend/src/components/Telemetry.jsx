@@ -3,7 +3,9 @@ import { getTelemetry, onAdminKeyChange } from '../services/api'
 import { useCountUp, useTilt } from '../lib/motion'
 import AdminErrorBanner from './AdminErrorBanner'
 import RailBreakdown from './RailBreakdown'
-import ViewHeader from './ViewHeader'
+import { isAccessError } from '../lib/adminAccess'
+import LockedState from './LockedState'
+import PageIntro from './PageIntro'
 
 // OWASP Top 10 for LLM Applications (2025). `covered` mirrors the README controls matrix:
 // every category marked Partial there (LLM01, LLM02, LLM07, LLM10) has an active control.
@@ -112,18 +114,29 @@ export default function Telemetry() {
   const { counts, other } = bucketThreats(data?.threat_distribution)
   const threatTotal = Object.values(counts).reduce((a, b) => a + b, 0) + other
   const peak = Math.max(1, ...Object.values(counts), other)
+  const locked = isAccessError(error)
 
   return (
     <div className="space-y-8">
-      <ViewHeader
+      <PageIntro
+        id="telemetry"
         kicker="GET /api/v1/telemetry"
-        title="Telemetry"
-        description={
-          <p>
-            Aggregated from every guarded request in the audit ledger.
+        title="Security Telemetry"
+        lead={
+          <>
+            A live scoreboard for your AI&rsquo;s safety: how many requests came in, how many were stopped or cleaned,
+            how fast the checks are, and which kinds of attack showed up.
             {updatedAt && <span className="text-fg-subtle"> Updated {updatedAt.toLocaleTimeString()}.</span>}
-          </p>
+          </>
         }
+        what="It adds up every request in the audit ledger and turns the totals into simple numbers and bars. Switch on Live and it refreshes itself every 15 seconds."
+        why="Numbers tell you whether the guardrails are working and whether they cost you speed. A sudden rise in blocked requests can mean someone is actively attacking your app."
+        steps={[
+          'Unlock the page with the admin key, if you have not already.',
+          'Read the four cards first: total requests, share blocked, share clean, and average check time.',
+          'Scroll to the OWASP list to see which known attack types were seen. Rows with “no rail” are not covered yet.',
+          'Tick Live to keep the numbers updating while you test in another tab.',
+        ]}
       >
         <label className="segmented cursor-pointer items-center gap-2 px-3 py-2 text-sm text-fg-muted has-[:checked]:text-fg has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent">
           <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} className="accent-accent" />
@@ -137,7 +150,12 @@ export default function Telemetry() {
         <button type="button" onClick={refresh} disabled={loading} className="btn-ghost px-3.5 py-2 text-sm">
           {loading ? 'Refreshing…' : 'Refresh'}
         </button>
-      </ViewHeader>
+      </PageIntro>
+
+      {locked ? (
+        <LockedState error={error} feature="Security Telemetry" onRetry={refresh} />
+      ) : (
+        <>
 
       <AdminErrorBanner error={error} onRetry={refresh} />
 
@@ -170,6 +188,21 @@ export default function Telemetry() {
           detail="End-to-end, rails included"
         />
       </div>
+
+      {data && total > 0 && (
+        <section aria-label="What these numbers mean" className="glass animate-rise-in rounded-2xl border border-accent/30 p-5 [animation-delay:360ms]">
+          <p className="text-xs font-medium text-fg-muted">What these numbers mean</p>
+          <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-fg-2">
+            Out of <strong className="text-fg">{total}</strong> requests, <strong className="text-fg">{data.blocked_requests}</strong>{' '}
+            {data.blocked_requests === 1 ? 'was an attack' : 'were attacks'} stopped before reaching the AI, and{' '}
+            <strong className="text-fg">{data.altered_requests}</strong> had private data hidden from the reply. On average
+            each check took <strong className="text-fg">{(data.avg_latency_ms ?? 0).toFixed(1)} ms</strong>
+            {(data.avg_latency_ms ?? 0) <= 100
+              ? ', quicker than a blink (about 100 ms), so users will not notice it.'
+              : ', which includes the time the AI model spends writing its answer.'}
+          </p>
+        </section>
+      )}
 
       <RailBreakdown data={data} />
 
@@ -225,10 +258,13 @@ export default function Telemetry() {
         )}
         {!loading && threatTotal === 0 && !error && (
           <p className="border-t border-line px-4 py-3 text-sm text-fg-subtle">
-            No threats recorded yet. Run an attack from the Playground, then refresh.
+            No attacks recorded yet. Open the Live Playground, run the Prompt Injection attack, then come back and press
+            Refresh to see it counted here.
           </p>
         )}
       </section>
+        </>
+      )}
     </div>
   )
 }

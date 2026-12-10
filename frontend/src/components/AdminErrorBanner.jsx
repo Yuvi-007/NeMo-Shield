@@ -1,12 +1,6 @@
 import { KeyRound, LockKeyhole, ServerCrash, ShieldAlert } from 'lucide-react'
+import { openAdminKey as focusAdminKey } from '../lib/adminAccess'
 import { describeError, errorKind } from '../services/api'
-import { ADMIN_KEY_INPUT_ID } from './Toaster'
-
-function focusAdminKey() {
-  const input = document.getElementById(ADMIN_KEY_INPUT_ID)
-  input?.focus()
-  input?.select()
-}
 
 const VARIANTS = {
   unauthorized: { Icon: KeyRound, title: '401 Unauthorized', tone: 'border-danger/40 bg-danger/10 text-danger-fg', keyAction: true },

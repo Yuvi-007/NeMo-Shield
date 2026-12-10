@@ -231,7 +231,7 @@ export default function AuditLedger() {
                       {formatTimestamp(r.timestamp)}
                     </button>
                   </td>
-                  <td className="max-w-xs px-3 py-2 font-mono text-xs text-fg-2" title={r.prompt}>
+                  <td className="max-w-xs px-3 py-2 font-mono text-xs text-fg-2 wrap-anywhere" title={r.prompt}>
                     {snippet(r.prompt)}
                   </td>
                   <td className="max-w-xs px-3 py-2 font-mono text-xs text-fg-muted" title={r.reply}>

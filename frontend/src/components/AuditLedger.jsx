@@ -7,6 +7,7 @@ import CopyButton from './CopyButton'
 import PiiInspector, { RedactionPills } from './PiiInspector'
 import { FlagBadges } from './ThreatSignals'
 import VerdictChip from './VerdictChip'
+import ViewHeader from './ViewHeader'
 
 const FILTERS = [
   { id: 'ALL', label: 'All' },
@@ -108,31 +109,30 @@ export default function AuditLedger() {
   const redactedCount = rows.filter((row) => Object.keys(row.redactions).length).length
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="mr-auto">
-          <h1 className="text-2xl font-semibold tracking-tight">Audit ledger</h1>
-          <p className="mt-1 text-sm text-fg-muted">The most recent {PAGE_SIZE} guarded requests, newest first.</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => load(filter)}
-          disabled={loading}
-          className="rounded-md border border-line-strong px-3 py-2 text-sm text-fg-2 transition-colors hover:border-accent/60 disabled:opacity-50"
-        >
+    <div className="space-y-6">
+      <ViewHeader
+        kicker="GET /api/v1/audit/logs"
+        title="Audit ledger"
+        description={<p>The most recent {PAGE_SIZE} guarded requests, newest first.</p>}
+      >
+        <button type="button" onClick={() => load(filter)} disabled={loading} className="btn-ghost px-3.5 py-2 text-sm">
           Reload
         </button>
         <button
           type="button"
           onClick={() => exportJson(records, filter)}
           disabled={!records.length}
-          className="rounded-md bg-accent px-3 py-2 text-sm font-semibold text-canvas transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-fg-muted"
+          className="btn-primary px-4 py-2 text-sm"
         >
           Export Audit JSON
         </button>
-      </div>
+      </ViewHeader>
 
-      <div role="radiogroup" aria-label="Filter by verdict" className="flex flex-wrap gap-2">
+      <div
+        role="radiogroup"
+        aria-label="Filter by verdict"
+        className="flex animate-rise-in flex-wrap items-center gap-2 [animation-delay:240ms]"
+      >
         {FILTERS.map((f) => (
           <button
             key={f.id}
@@ -144,10 +144,10 @@ export default function AuditLedger() {
               setLoading(true)
               setFilter(f.id)
             }}
-            className={`rounded-md px-3 py-1.5 font-mono text-xs transition-colors ${
+            className={`rounded-lg px-3 py-1.5 font-mono text-xs transition-[color,box-shadow,background-color] duration-300 [corner-shape:bevel] ${
               filter === f.id
-                ? 'bg-fg text-canvas'
-                : 'text-fg-muted ring-1 ring-inset ring-line-strong hover:text-fg-2'
+                ? 'segment-on'
+                : 'text-fg-muted ring-1 ring-inset ring-line-strong hover:text-fg-2 hover:ring-accent/50'
             }`}
             title={f.label}
           >
@@ -170,9 +170,9 @@ export default function AuditLedger() {
 
       <AdminErrorBanner error={error} onRetry={() => load(filter)} />
 
-      <div className="glass overflow-x-auto rounded-lg border border-line">
+      <div className="glass animate-rise-in overflow-x-auto rounded-2xl border border-line [animation-delay:320ms]">
         <table className="w-full min-w-[56rem] border-collapse text-left text-[13px]">
-          <thead className="bg-muted/60 text-xs text-fg-muted">
+          <thead className="border-b border-line bg-muted/50 text-xs text-fg-muted">
             <tr>
               <th scope="col" className="px-3 py-2 font-medium">Timestamp</th>
               <th scope="col" className="px-3 py-2 font-medium">Prompt</th>
@@ -188,7 +188,11 @@ export default function AuditLedger() {
           <tbody className="divide-y divide-line/80">
             {visible.map(({ record: r, redactions }) => (
               <Fragment key={r.id}>
-                <tr className="align-top hover:bg-muted/50">
+                <tr
+                  className={`align-top transition-colors duration-200 hover:bg-accent/5 ${
+                    expanded === r.id ? 'bg-accent/5 shadow-[inset_2px_0_0_var(--color-accent)]' : ''
+                  }`}
+                >
                   <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-fg-muted tabular-nums" title={r.timestamp}>
                     <button
                       type="button"
@@ -228,8 +232,8 @@ export default function AuditLedger() {
                   </td>
                 </tr>
                 {expanded === r.id && (
-                  <tr id={`inspect-${r.id}`} className="bg-muted/30">
-                    <td colSpan={7} className="px-4 py-4">
+                  <tr id={`inspect-${r.id}`} className="bg-muted/30 shadow-[inset_2px_0_0_var(--color-accent)]">
+                    <td colSpan={7} className="animate-rise-in px-5 py-5">
                       <PiiInspector record={r} />
                     </td>
                   </tr>

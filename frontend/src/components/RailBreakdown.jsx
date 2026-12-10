@@ -8,11 +8,14 @@ function tickLabel(ms) {
 
 function SplitCard({ label, value, detail, share, bar }) {
   return (
-    <div className="rounded-md border border-line bg-canvas/60 px-4 py-3">
+    <div className="rounded-xl border border-line bg-canvas/50 px-4 py-4 [corner-shape:bevel]">
       <p className="text-sm text-fg-muted">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums text-fg">{value.toLocaleString()}</p>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-        <div className={`h-full rounded-full transition-[width] duration-500 ${bar}`} style={{ width: `${share}%` }} />
+      <p className="mt-2 font-display text-[1.75rem] leading-none tabular-nums text-fg">{value.toLocaleString()}</p>
+      <div className="mt-3 h-1.5 rounded-full bg-muted" aria-hidden>
+        <div
+          className={`h-full rounded-full shadow-[0_0_12px_-1px_currentColor] transition-[width] duration-700 ease-out-expo ${bar}`}
+          style={{ width: `${share}%` }}
+        />
       </div>
       <p className="mt-1.5 text-xs text-fg-subtle">{detail}</p>
     </div>
@@ -124,7 +127,7 @@ export default function RailBreakdown({ data }) {
   if (!data) return null
   if (data.fast_path_blocks === undefined) {
     return (
-      <p className="rounded-md border border-line px-4 py-3 text-sm text-fg-subtle">
+      <p className="glass rounded-xl border border-line px-4 py-3 text-sm text-fg-subtle">
         This backend does not report a rail breakdown yet. Deploy the latest gateway to see fast-path vs Colang splits.
       </p>
     )
@@ -139,32 +142,32 @@ export default function RailBreakdown({ data }) {
   const pct = (n, of) => (of ? (n / of) * 100 : 0)
 
   return (
-    <section className="glass rounded-lg border border-line">
-      <header className="flex flex-wrap items-baseline gap-2 border-b border-line px-4 py-3">
-        <h2 className="mr-auto text-base font-semibold">Rail breakdown</h2>
+    <section className="glass animate-rise-in rounded-2xl border border-line [animation-delay:340ms]">
+      <header className="flex flex-wrap items-baseline gap-2 border-b border-line px-5 py-4">
+        <h2 className="mr-auto font-display text-lg">Rail breakdown</h2>
         <span className="text-xs text-fg-subtle">Which layer decided each request</span>
       </header>
 
-      <div className="grid gap-3 p-4 sm:grid-cols-3">
+      <div className="grid gap-3 p-5 sm:grid-cols-3">
         <SplitCard
           label="Fast-path regex halts"
           value={fast}
           share={pct(fast, blocked)}
-          bar="bg-ok"
+          bar="bg-ok text-ok"
           detail={`${pct(fast, blocked).toFixed(0)}% of blocks · under 1 ms, Colang never ran`}
         />
         <SplitCard
           label="Colang dialog rails halted"
           value={colang}
           share={pct(colang, blocked)}
-          bar="bg-danger"
+          bar="bg-danger text-danger"
           detail={`${pct(colang, blocked).toFixed(0)}% of blocks · input rail aborted the flow`}
         />
         <SplitCard
           label="Sanitized PII outputs"
           value={sanitized}
           share={pct(sanitized, total)}
-          bar="bg-warn"
+          bar="bg-warn text-warn"
           detail={`${pct(sanitized, total).toFixed(1)}% of requests · output rail redacted the reply`}
         />
       </div>
@@ -175,7 +178,7 @@ export default function RailBreakdown({ data }) {
         </p>
       )}
 
-      <div className="grid gap-6 border-t border-line p-4 lg:grid-cols-[3fr_2fr]">
+      <div className="grid gap-6 border-t border-line p-5 lg:grid-cols-[3fr_2fr]">
         <div>
           <h3 className="mb-3 text-sm font-semibold text-fg">
             Latency percentiles <span className="font-normal text-fg-subtle">(log scale)</span>

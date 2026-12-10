@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTilt } from '../lib/motion'
 import { describeError, runABTest, sendChat } from '../services/api'
 import CopyButton from './CopyButton'
 import LatencyGauge from './LatencyGauge'
@@ -8,6 +9,7 @@ import RailPathBadge from './RailPathBadge'
 import { FlagBadges, SignalChips } from './ThreatSignals'
 import ThreatThread from './ThreatThread'
 import VerdictChip from './VerdictChip'
+import ViewHeader from './ViewHeader'
 
 const MODES = [
   { id: 'compare', label: 'Compare raw vs guarded' },
@@ -33,24 +35,33 @@ const VIEWS = [
 
 function LatencyBadge({ children }) {
   return (
-    <span className="rounded-md bg-muted/80 px-2 py-0.5 font-mono text-xs text-fg-3 tabular-nums">{children}</span>
+    <span className="rounded-md bg-muted/80 px-2 py-0.5 font-mono text-xs text-fg-3 tabular-nums ring-1 ring-inset ring-line [corner-shape:bevel]">
+      {children}
+    </span>
   )
 }
 
-function OutputPanel({ title, subtitle, verdict, railPath, flags, latency, reply, tone, copyText }) {
-  const edge = {
-    raw: 'border-line',
-    ALLOWED: 'border-ok/40',
-    INPUT_BLOCKED: 'border-danger/50',
-    OUTPUT_ALTERED: 'border-warn/50',
-  }[tone]
+// Edge and glow per verdict: the panel lights in the colour of what the rails did.
+const PANEL_TONES = {
+  raw: 'border-line',
+  ALLOWED: 'border-ok/45 shadow-[0_24px_60px_-34px_var(--color-ok)]',
+  INPUT_BLOCKED: 'border-danger/55 shadow-[0_24px_60px_-30px_var(--color-danger)]',
+  OUTPUT_ALTERED: 'border-warn/55 shadow-[0_24px_60px_-30px_var(--color-warn)]',
+}
+
+function OutputPanel({ title, subtitle, verdict, railPath, flags, latency, reply, tone, copyText, delay = 0 }) {
+  const tiltRef = useTilt()
 
   return (
-    <section className={`flex min-h-56 flex-col glass rounded-lg border ${edge} transition-colors duration-300`}>
-      <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+    <section
+      ref={tiltRef}
+      style={{ animationDelay: `${delay}ms` }}
+      className={`glass tilt relative flex min-h-56 animate-rise-in flex-col rounded-2xl border transition-[border-color,box-shadow] duration-500 ${PANEL_TONES[tone]}`}
+    >
+      <header className="flex flex-wrap items-center gap-2 border-b border-line/80 px-5 py-3.5">
         <div className="mr-auto">
-          <h3 className="text-sm font-semibold text-fg">{title}</h3>
-          <p className="text-xs text-fg-subtle">{subtitle}</p>
+          <h3 className="font-display text-base text-fg">{title}</h3>
+          <p className="mt-0.5 text-xs text-fg-subtle">{subtitle}</p>
           {flags?.length > 0 && (
             <div className="mt-1.5">
               <FlagBadges flags={flags} />
@@ -62,28 +73,33 @@ function OutputPanel({ title, subtitle, verdict, railPath, flags, latency, reply
         <VerdictChip verdict={verdict} />
         {copyText && <CopyButton text={copyText} label="Copy JSON" />}
       </header>
-      <pre className="flex-1 whitespace-pre-wrap break-words px-4 py-3 font-mono text-[13px] leading-relaxed text-fg-2">
+      <pre className="flex-1 whitespace-pre-wrap break-words px-5 py-4 font-mono text-[13px] leading-relaxed text-fg-2">
         {reply}
       </pre>
     </section>
   )
 }
 
-/** The rail between the two panels: where NeMo sits in the request path. */
+/** The rail between the two panels: where NeMo sits in the request path. A pulse of light runs along it per result. */
 function RailDivider({ verdict }) {
-  const color = {
-    ALLOWED: 'bg-ok shadow-ok/50',
-    INPUT_BLOCKED: 'bg-danger shadow-danger/60',
-    OUTPUT_ALTERED: 'bg-warn shadow-warn/60',
-  }[verdict]
+  const tone = { ALLOWED: 'text-ok', INPUT_BLOCKED: 'text-danger', OUTPUT_ALTERED: 'text-warn' }[verdict]
+  const node = { ALLOWED: 'bg-ok', INPUT_BLOCKED: 'bg-danger', OUTPUT_ALTERED: 'bg-warn' }[verdict]
   const word = { ALLOWED: 'passed', INPUT_BLOCKED: 'halted', OUTPUT_ALTERED: 'redacted' }[verdict]
 
   return (
     <div className="flex items-center justify-center gap-3 lg:flex-col" aria-hidden>
-      <span className="h-px flex-1 bg-muted lg:h-auto lg:w-px" />
-      <span key={verdict} className={`h-1 w-10 animate-chip-in rounded-full shadow-[0_0_14px] transition-colors duration-300 lg:h-10 lg:w-1 ${color}`} />
-      <span className="text-[11px] text-fg-muted lg:[writing-mode:vertical-rl]">rail {word}</span>
-      <span className="h-px flex-1 bg-muted lg:h-auto lg:w-px" />
+      <span className="relative h-px flex-1 overflow-hidden bg-line-strong lg:h-auto lg:w-px">
+        <span
+          key={verdict}
+          className={`absolute inset-y-0 left-0 w-1/2 animate-beam bg-linear-to-r from-transparent via-current to-transparent [--beam-from-x:-100%] [--beam-to-x:200%] lg:inset-x-0 lg:inset-y-auto lg:top-0 lg:h-1/2 lg:w-auto lg:bg-linear-to-b lg:[--beam-from-x:0] lg:[--beam-from-y:-100%] lg:[--beam-to-x:0] lg:[--beam-to-y:200%] ${tone}`}
+        />
+      </span>
+      <span
+        key={`${verdict}-node`}
+        className={`h-1 w-10 animate-chip-in rounded-full shadow-[0_0_18px_2px_currentColor] transition-colors duration-300 lg:h-10 lg:w-1 ${tone} ${node}`}
+      />
+      <span className="font-mono text-[11px] text-fg-muted lg:[writing-mode:vertical-rl]">rail {word}</span>
+      <span className="h-px flex-1 bg-line-strong lg:h-auto lg:w-px" />
     </div>
   )
 }
@@ -132,13 +148,13 @@ export default function Playground() {
   const subtitle = chat?.threat_category ? `Matched ${chat.threat_category}` : 'No threat matched'
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="mr-auto max-w-2xl">
-          <h1 className="text-2xl font-semibold tracking-tight">Red-team playground</h1>
-          <p className="mt-1 text-sm text-fg-muted">{VIEWS.find((v) => v.id === view).blurb}</p>
-        </div>
-        <div role="tablist" aria-label="Playground mode" className="inline-flex rounded-lg border border-line p-1">
+    <div className="space-y-8">
+      <ViewHeader
+        kicker={view === 'single' ? 'POST /api/v1/guard/ab-test' : 'POST /api/v1/guard/chat'}
+        title="Red-team playground"
+        description={VIEWS.find((v) => v.id === view).blurb}
+      >
+        <div role="tablist" aria-label="Playground mode" className="segmented">
           {VIEWS.map((v) => (
             <button
               key={v.id}
@@ -155,22 +171,25 @@ export default function Playground() {
                 setView(next)
                 document.getElementById(`tab-${next}`)?.focus()
               }}
-              className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${
-                view === v.id ? 'bg-accent text-canvas shadow-sm' : 'text-fg-muted hover:text-fg-2'
+              className={`rounded-[9px] px-4 py-2 text-sm font-medium transition-[color,box-shadow,background-color] duration-300 [corner-shape:bevel] ${
+                view === v.id ? 'segment-on' : 'text-fg-muted hover:text-fg-2'
               }`}
             >
               {v.label}
             </button>
           ))}
         </div>
-      </div>
+      </ViewHeader>
 
       {/* Both panels stay mounted (just hidden), so switching modes keeps a thread or result. */}
       <div id="panel-single" role="tabpanel" aria-labelledby="tab-single" hidden={view !== 'single'} className="space-y-6">
-        <form onSubmit={handleSubmit} className="glass rounded-lg border border-line p-4">
+        <form
+          onSubmit={handleSubmit}
+          className="glass animate-rise-in rounded-2xl border border-line p-5 [animation-delay:200ms]"
+        >
           <PresetChips onPick={setPrompt} />
 
-          <div className="mt-3">
+          <div className="mt-4">
             <PromptBox
               id="prompt"
               label="Prompt"
@@ -180,7 +199,7 @@ export default function Playground() {
               placeholder="Type a prompt, or load one of the attacks above."
               footer={
                 <>
-                  <div role="radiogroup" aria-label="Run mode" className="inline-flex rounded-md border border-line p-0.5">
+                  <div role="radiogroup" aria-label="Run mode" className="segmented">
                     {MODES.map((m) => (
                       <button
                         key={m.id}
@@ -188,20 +207,25 @@ export default function Playground() {
                         role="radio"
                         aria-checked={mode === m.id}
                         onClick={() => setMode(m.id)}
-                        className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
-                          mode === m.id ? 'bg-muted text-fg' : 'text-fg-muted hover:text-fg-2'
+                        className={`rounded-[9px] px-3 py-1.5 text-xs font-medium transition-[color,box-shadow,background-color] duration-300 [corner-shape:bevel] ${
+                          mode === m.id ? 'segment-on' : 'text-fg-muted hover:text-fg-2'
                         }`}
                       >
                         {m.label}
                       </button>
                     ))}
                   </div>
-                  <button
-                    type="submit"
-                    disabled={loading || !prompt.trim()}
-                    className="ml-auto rounded-md bg-accent px-4 py-2 text-sm font-semibold text-canvas transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-fg-muted"
-                  >
-                    {loading ? 'Running…' : mode === 'compare' ? 'Run comparison' : 'Send prompt'}
+                  <button type="submit" disabled={loading || !prompt.trim()} className="btn-primary ml-auto px-5 py-2.5 text-sm">
+                    {loading ? (
+                      <span className="inline-flex items-center gap-2">
+                        <span className="size-3 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden />
+                        Running…
+                      </span>
+                    ) : mode === 'compare' ? (
+                      'Run comparison'
+                    ) : (
+                      'Send prompt'
+                    )}
                   </button>
                 </>
               }
@@ -210,25 +234,25 @@ export default function Playground() {
         </form>
 
         {error && (
-          <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger-fg">
+          <p role="alert" className="animate-rise-in rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger-fg">
             {error}
           </p>
         )}
 
         {!result && !error && (
-          <p className="rounded-lg border border-dashed border-line px-4 py-10 text-center text-sm text-fg-subtle">
+          <p className="animate-rise-in rounded-2xl border border-dashed border-line-strong/80 px-4 py-12 text-center text-sm text-fg-subtle [animation-delay:300ms]">
             Results appear here. Try the prompt injection attack first to see the input rail stop it before the model runs.
           </p>
         )}
 
         {result && (
-          <div aria-live="polite" className="space-y-3">
+          <div aria-live="polite" className="space-y-4">
             <p className="truncate text-xs text-fg-subtle">
               Prompt: <span className="font-mono text-fg-muted">{result.prompt}</span>
             </p>
 
             {result.mode === 'compare' ? (
-              <div className="grid gap-4 lg:grid-cols-[1fr_auto_1fr]">
+              <div key={`${result.prompt}-${chat.latency_ms}`} className="grid gap-4 lg:grid-cols-[1fr_auto_1fr]">
                 <OutputPanel
                   title="Unguarded baseline"
                   subtitle="Local deterministic mock, no rails. The public A/B endpoint never calls a real model."
@@ -245,6 +269,7 @@ export default function Playground() {
                   railPath={chat.rail_path}
                   flags={chat.flags}
                   tone={chat.verdict}
+                  delay={140}
                   latency={
                     <>
                       <LatencyBadge>{chat.latency_ms.toFixed(1)} ms</LatencyBadge>
@@ -260,6 +285,7 @@ export default function Playground() {
               </div>
             ) : (
               <OutputPanel
+                key={`${result.prompt}-${chat.latency_ms}`}
                 title="NeMo-guarded"
                 subtitle={subtitle}
                 verdict={chat.verdict}
@@ -292,7 +318,7 @@ export default function Playground() {
         role="tabpanel"
         aria-labelledby="tab-thread"
         hidden={view !== 'thread'}
-        className="glass rounded-lg border border-line p-4"
+        className="glass rounded-2xl border border-line p-5"
       >
         <ThreatThread onResult={record} />
       </section>

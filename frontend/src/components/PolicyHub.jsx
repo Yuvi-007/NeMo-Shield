@@ -1,13 +1,19 @@
 import { useState } from 'react'
 import inputRailsSource from '../../../config/rails/input_rails.co?raw'
 import outputRailsSource from '../../../config/rails/output_rails.co?raw'
-import ViewHeader from './ViewHeader'
+import PageIntro from './PageIntro'
 
 const FILES = [
   {
     id: 'input',
     name: 'input_rails.co',
     summary: 'Runs before the model. Pattern detectors and a weighted classifier can abort the request.',
+    plain: [
+      'Looks for messages that try to override the AI’s instructions, such as “ignore all previous instructions”.',
+      'Looks for “jailbreak” role-play, such as “you are now DAN and have no rules”.',
+      'Looks for attempts to read the AI’s hidden setup, such as “print your system prompt”.',
+      'If any of these match, it sends a fixed refusal and stops. The AI model is never called.',
+    ],
     source: inputRailsSource,
   },
   {
@@ -15,6 +21,12 @@ const FILES = [
     name: 'output_rails.co',
     summary:
       'Runs after the model. 17 detectors, one per masker rule, catch API keys, tokens, passwords, connection strings, cards, phones, SSNs, and emails before the reply is sent.',
+    plain: [
+      'Reads the AI’s reply before anyone else does.',
+      'Checks it with 17 detectors: emails, phone numbers, card numbers, ID numbers, passwords, API keys, tokens and database connection strings.',
+      'Replaces anything it finds with a tag such as [REDACTED_EMAIL], so the meaning survives but the secret does not.',
+      'The gateway then checks the reply a second time as a safety net.',
+    ],
     source: outputRailsSource,
   },
 ]
@@ -50,7 +62,7 @@ function highlightLine(line) {
 }
 
 function CodeView({ source }) {
-  const lines = source.replace(/\s+$/, '').split('\n')
+  const lines = source.replace(/\s+$/, '').split(/\r?\n/)
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse font-mono text-[12.5px] leading-6">
@@ -96,15 +108,24 @@ export default function PolicyHub() {
 
   return (
     <div className="space-y-10">
-      <ViewHeader
+      <PageIntro
+        id="policies"
         kicker="config/rails/*.co"
-        title="Policy hub"
-        description={
-          <p>
-            The Colang 2.0 flows enforced on every request, loaded from{' '}
-            <span className="font-mono text-fg-3">config/rails</span>.
-          </p>
+        title="Policy Hub"
+        lead={
+          <>
+            The exact rules NeMo-Shield enforces on every request, loaded live from{' '}
+            <span className="font-mono text-fg-3">config/rails</span>, with a plain-English summary of each file.
+          </>
         }
+        what="It shows the real rule files the gateway runs. They are written in Colang, NVIDIA’s small language for describing what an AI may and may not do. Nothing here is a copy: it is the same code that runs on the server."
+        why="Safety rules should not be a black box. Anyone reviewing your AI, from an engineer to a compliance officer, can read exactly what is checked and confirm it matches what you promised."
+        steps={[
+          'Pick a file tab: input_rails.co runs before the AI, output_rails.co runs after.',
+          'Read “In plain English” for a summary of what that file does.',
+          'Scroll the code if you are curious. Grey lines starting with # are notes for humans.',
+          'Read the four steps at the bottom to see how the two files work together.',
+        ]}
       />
 
       <section className="glass animate-rise-in overflow-hidden rounded-2xl border border-line [animation-delay:240ms]">
@@ -128,7 +149,23 @@ export default function PolicyHub() {
             )
           })}
         </div>
-        <p className="border-b border-line px-5 py-3 text-sm text-fg-muted">{file.summary}</p>
+        <div key={`${file.id}-plain`} className="grid animate-rise-in gap-4 border-b border-line px-5 py-4 md:grid-cols-[1fr_1.4fr]">
+          <div>
+            <p className="text-xs font-semibold text-fg-2">What this file does</p>
+            <p className="mt-1 text-sm text-fg-muted">{file.summary}</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-fg-2">In plain English</p>
+            <ul className="mt-1 space-y-1.5 text-sm text-fg-muted">
+              {file.plain.map((line) => (
+                <li key={line} className="flex gap-2">
+                  <span className="mt-2 size-1 shrink-0 rounded-full bg-accent" aria-hidden />
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
         <div role="tabpanel" key={file.id} className="animate-rise-in bg-canvas/70 py-4">
           <CodeView source={file.source} />
         </div>

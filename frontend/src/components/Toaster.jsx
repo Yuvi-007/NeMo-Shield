@@ -1,15 +1,10 @@
 import { CircleAlert, KeyRound, X } from 'lucide-react'
 import { useEffect, useSyncExternalStore } from 'react'
+import { openAdminKey as focusAdminKey } from '../lib/adminAccess'
 import { ADMIN_LOCKOUT_FAILURES, ADMIN_LOCKOUT_MINUTES, subscribeAuthStatus } from '../services/api'
 import { dismissToast, getToasts, pushToast, subscribeToasts } from '../services/toast'
 
 export const ADMIN_KEY_INPUT_ID = 'admin-key-input'
-
-function focusAdminKey() {
-  const input = document.getElementById(ADMIN_KEY_INPUT_ID)
-  input?.focus()
-  input?.select()
-}
 
 const AUTH_TOASTS = {
   rejected: {

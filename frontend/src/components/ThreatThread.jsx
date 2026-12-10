@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { describeError, sendChat } from '../services/api'
 import CopyButton from './CopyButton'
+import OutputMeaning from './OutputMeaning'
 import PresetChips from './PresetChips'
 import PromptBox from './PromptBox'
 import RailPathBadge from './RailPathBadge'
@@ -113,6 +114,9 @@ function Exchange({ exchange, index }) {
             </p>
           )}
           <p className="whitespace-pre-wrap break-words font-mono text-[13px] leading-relaxed text-fg-2">{response.reply}</p>
+          <div className="mt-2.5 border-t border-line/70 pt-2.5">
+            <OutputMeaning response={response} compact />
+          </div>
         </div>
       )}
     </li>
@@ -198,8 +202,9 @@ export default function ThreatThread({ onResult }) {
 
       {exchanges.length === 0 ? (
         <p className="rounded-xl border border-dashed border-line-strong/80 px-4 py-8 text-center text-sm text-fg-subtle">
-          Send turns one at a time, or run the split-turn script: each half passes alone, but the gateway rescans the
-          whole thread and halts the second turn.
+          The conversation appears here. New to this? Press <strong className="text-fg-2">Run split-turn attack</strong>{' '}
+          below: it sends two messages that look harmless on their own, and you will see the second one stopped because
+          together they spell out an attack.
         </p>
       ) : (
         <ol aria-live="polite" aria-label="Conversation" className="max-h-[32rem] space-y-4 overflow-y-auto pr-1">

@@ -1,15 +1,16 @@
 import { useState } from 'react'
 import { useTilt } from '../lib/motion'
+import { Link } from '../lib/router'
 import { describeError, runABTest, sendChat } from '../services/api'
 import CopyButton from './CopyButton'
 import LatencyGauge from './LatencyGauge'
+import OutputMeaning from './OutputMeaning'
+import PageIntro from './PageIntro'
 import PresetChips from './PresetChips'
 import PromptBox from './PromptBox'
 import RailPathBadge from './RailPathBadge'
 import { FlagBadges, SignalChips } from './ThreatSignals'
-import ThreatThread from './ThreatThread'
 import VerdictChip from './VerdictChip'
-import ViewHeader from './ViewHeader'
 
 const MODES = [
   { id: 'compare', label: 'Compare raw vs guarded' },
@@ -18,20 +19,6 @@ const MODES = [
 
 const HISTORY_SIZE = 24
 
-const VIEWS = [
-  {
-    id: 'single',
-    label: 'Single-Turn Compare',
-    blurb:
-      'Send one prompt through the gateway and compare an unguarded local mock baseline with what actually reaches the user through NeMo rails.',
-  },
-  {
-    id: 'thread',
-    label: 'Multi-Turn Thread',
-    blurb:
-      'Send sequential turns and watch each one pass, get redacted, or abort the flow as the gateway rescans the whole conversation.',
-  },
-]
 
 function LatencyBadge({ children }) {
   return (
@@ -111,7 +98,6 @@ export default function Playground() {
   const [error, setError] = useState(null)
   const [result, setResult] = useState(null)
   const [history, setHistory] = useState([])
-  const [view, setView] = useState('single')
 
   function record(chat) {
     setHistory((h) => [...h, { ms: chat.latency_ms, verdict: chat.verdict }].slice(-HISTORY_SIZE))
@@ -149,40 +135,22 @@ export default function Playground() {
 
   return (
     <div className="space-y-8">
-      <ViewHeader
-        kicker={view === 'single' ? 'POST /api/v1/guard/ab-test' : 'POST /api/v1/guard/chat'}
-        title="Red-team playground"
-        description={VIEWS.find((v) => v.id === view).blurb}
-      >
-        <div role="tablist" aria-label="Playground mode" className="segmented">
-          {VIEWS.map((v) => (
-            <button
-              key={v.id}
-              id={`tab-${v.id}`}
-              type="button"
-              role="tab"
-              aria-selected={view === v.id}
-              aria-controls={`panel-${v.id}`}
-              tabIndex={view === v.id ? 0 : -1}
-              onClick={() => setView(v.id)}
-              onKeyDown={(e) => {
-                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-                const next = VIEWS[(VIEWS.findIndex((x) => x.id === view) + 1) % VIEWS.length].id
-                setView(next)
-                document.getElementById(`tab-${next}`)?.focus()
-              }}
-              className={`rounded-[9px] px-4 py-2 text-sm font-medium transition-[color,box-shadow,background-color] duration-300 [corner-shape:bevel] ${
-                view === v.id ? 'segment-on' : 'text-fg-muted hover:text-fg-2'
-              }`}
-            >
-              {v.label}
-            </button>
-          ))}
-        </div>
-      </ViewHeader>
+      <PageIntro
+        id="playground"
+        kicker={mode === 'compare' ? 'POST /api/v1/guard/ab-test' : 'POST /api/v1/guard/chat'}
+        title="Live Playground"
+        lead="Type a message, or load a real attack, and watch NeMo-Shield decide what happens to it. Compare mode shows an unprotected AI and the protected one side by side."
+        what="It sends your message through the NeMo-Shield gateway and shows the result. In Compare mode you also see what a plain, unprotected AI would have answered, so the difference is easy to spot."
+        why="Seeing an attack get stopped, or a password get hidden, is the fastest way to understand what guardrails do. Nothing here touches a real AI model: the comparison uses a safe local stand-in."
+        steps={[
+          'Click an attack chip, such as Prompt Injection, to fill in the message box. Or type your own.',
+          'Keep “Compare raw vs guarded” selected to see both sides, or pick “Guarded only”.',
+          'Press Run comparison (or Ctrl + Enter).',
+          'Read “What this output means” under the result for a plain-English explanation.',
+        ]}
+      />
 
-      {/* Both panels stay mounted (just hidden), so switching modes keeps a thread or result. */}
-      <div id="panel-single" role="tabpanel" aria-labelledby="tab-single" hidden={view !== 'single'} className="space-y-6">
+      <div className="space-y-6">
         <form
           onSubmit={handleSubmit}
           className="glass animate-rise-in rounded-2xl border border-line p-5 [animation-delay:200ms]"
@@ -241,7 +209,9 @@ export default function Playground() {
 
         {!result && !error && (
           <p className="animate-rise-in rounded-2xl border border-dashed border-line-strong/80 px-4 py-12 text-center text-sm text-fg-subtle [animation-delay:300ms]">
-            Results appear here. Try the prompt injection attack first to see the input rail stop it before the model runs.
+            Your result will appear here. Not sure where to start? Click <strong className="text-fg-2">Prompt Injection</strong>{' '}
+            above, then press <strong className="text-fg-2">Run comparison</strong>. You will see the unprotected AI give in
+            and NeMo-Shield stop the attack before the model ever reads it.
           </p>
         )}
 
@@ -309,21 +279,25 @@ export default function Playground() {
                 (ab.intervened ? 'The rails changed this response. ' : 'The rails let this response through unchanged. ')}
               Classifier confidence {(chat.confidence * 100).toFixed(0)}%. This request is recorded in the audit ledger.
             </p>
+            <OutputMeaning key={`meaning-${result.prompt}-${chat.latency_ms}`} response={chat} />
+            {result.mode === 'compare' && (
+              <p className="text-sm text-fg-muted">
+                {ab.intervened
+                  ? 'Compare the two panels: on the left, the unprotected AI did what it was told. On the right, NeMo-Shield stepped in.'
+                  : 'Both panels match because there was nothing to stop or hide. That is what a normal, safe question looks like.'}{' '}
+                Next, try the same idea over several messages in the{' '}
+                <Link to="/threat-thread" className="font-medium text-accent underline-offset-4 hover:underline">
+                  Multi-Turn Threat Lab
+                </Link>
+                .
+              </p>
+            )}
           </div>
         )}
       </div>
 
-      <section
-        id="panel-thread"
-        role="tabpanel"
-        aria-labelledby="tab-thread"
-        hidden={view !== 'thread'}
-        className="glass rounded-2xl border border-line p-5"
-      >
-        <ThreatThread onResult={record} />
-      </section>
 
-      {/* Shared by both modes: every guarded response lands on the same session gauge. */}
+      {/* Every guarded response this visit lands on the session gauge. */}
       {history.length > 0 && <LatencyGauge history={history} />}
     </div>
   )

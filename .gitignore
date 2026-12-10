@@ -45,16 +45,11 @@ coverage.xml
 # Logs
 *.log
 
-# Claude Code personal settings
-.claude/settings.local.json
-
 # IDE / OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
-
-.claude/
 
 # Node
 node_modules/

@@ -1,15 +1,10 @@
 import { CircleAlert, KeyRound, X } from 'lucide-react'
 import { useEffect, useSyncExternalStore } from 'react'
+import { openAdminKey as focusAdminKey } from '../lib/adminAccess'
 import { ADMIN_LOCKOUT_FAILURES, ADMIN_LOCKOUT_MINUTES, subscribeAuthStatus } from '../services/api'
 import { dismissToast, getToasts, pushToast, subscribeToasts } from '../services/toast'
 
 export const ADMIN_KEY_INPUT_ID = 'admin-key-input'
-
-function focusAdminKey() {
-  const input = document.getElementById(ADMIN_KEY_INPUT_ID)
-  input?.focus()
-  input?.select()
-}
 
 const AUTH_TOASTS = {
   rejected: {
@@ -39,11 +34,12 @@ const AUTH_TOASTS = {
 
 const FAILURES = new Set(['missing', 'rejected', 'unconfigured', 'locked'])
 
+// Border tone plus the lit edge rail on the left of each toast.
 const TONES = {
-  danger: 'border-danger/50 text-danger-fg',
-  warn: 'border-warn/50 text-warn-fg',
-  ok: 'border-ok/50 text-ok-fg',
-  info: 'border-line-strong text-fg-2',
+  danger: 'border-danger/50 text-danger-fg before:bg-danger',
+  warn: 'border-warn/50 text-warn-fg before:bg-warn',
+  ok: 'border-ok/50 text-ok-fg before:bg-ok',
+  info: 'border-line-strong text-fg-2 before:bg-accent',
 }
 
 /** Bottom-right toasts. Auth status changes from the API layer become toasts here. */
@@ -72,7 +68,7 @@ export default function Toaster() {
         <div
           key={t.id}
           role={t.tone === 'danger' ? 'alert' : 'status'}
-          className={`glass pointer-events-auto flex w-full max-w-sm animate-chip-in items-start gap-3 rounded-lg border px-4 py-3 shadow-lg ${TONES[t.tone] ?? TONES.info}`}
+          className={`glass pointer-events-auto relative flex w-full max-w-sm animate-toast-in items-start gap-3 overflow-hidden rounded-xl border py-3.5 pl-5 pr-4 before:absolute before:inset-y-3 before:left-0 before:w-[3px] before:rounded-full before:shadow-[0_0_12px_currentColor] ${TONES[t.tone] ?? TONES.info}`}
         >
           {t.tone === 'ok' ? (
             <KeyRound className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -80,7 +76,7 @@ export default function Toaster() {
             <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">{t.title}</p>
+            <p className="font-display text-sm tracking-[-0.01em]">{t.title}</p>
             {t.body && <p className="mt-0.5 text-xs text-fg-muted">{t.body}</p>}
             {t.action && (
               <button
@@ -89,7 +85,7 @@ export default function Toaster() {
                   t.action.run()
                   dismissToast(t.id)
                 }}
-                className="mt-2 rounded-md border border-current/40 px-2 py-0.5 text-xs font-medium hover:bg-muted"
+                className="mt-2.5 rounded-md border border-current/40 px-2.5 py-1 text-xs font-medium transition-colors [corner-shape:bevel] hover:bg-current/10"
               >
                 {t.action.label}
               </button>

@@ -32,7 +32,7 @@ export default function PromptBox({ id, value, onChange, onSubmit, rows = 4, pla
         rows={rows}
         placeholder={placeholder}
         aria-describedby={`${id}-count`}
-        className="w-full resize-y rounded-md border border-line bg-canvas px-3 py-2.5 font-mono text-sm text-fg placeholder:text-fg-faint focus:border-accent/60 focus:outline-none"
+        className="well w-full resize-y rounded-xl px-3.5 py-3 font-mono text-sm leading-relaxed text-fg placeholder:text-fg-subtle"
       />
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <span id={`${id}-count`} className="font-mono text-xs text-fg-subtle tabular-nums">
@@ -41,7 +41,7 @@ export default function PromptBox({ id, value, onChange, onSubmit, rows = 4, pla
         {footer}
       </div>
       {trimmedFrom && (
-        <p role="status" className="mt-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn-fg">
+        <p role="status" className="mt-2 animate-rise-in rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn-fg">
           Pasted text was {trimmedFrom.toLocaleString()} characters (about{' '}
           {Math.round(trimmedFrom / CHARS_PER_TOKEN).toLocaleString()} tokens). It was trimmed to{' '}
           {MAX_PROMPT_CHARS.toLocaleString()}, the gateway&apos;s per-turn limit.

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { describeError, sendChat } from '../services/api'
 import CopyButton from './CopyButton'
+import OutputMeaning from './OutputMeaning'
 import PresetChips from './PresetChips'
 import PromptBox from './PromptBox'
 import RailPathBadge from './RailPathBadge'
@@ -55,7 +56,7 @@ function TurnTrace({ exchanges }) {
           <li key={e.id} className="flex items-center gap-1.5">
             {i > 0 && <span className="h-px w-3 bg-line-strong" aria-hidden />}
             <span
-              className={`grid size-5 place-items-center rounded-full font-mono text-[10px] font-semibold text-canvas ${dot}`}
+              className={`grid size-5 animate-chip-in place-items-center rounded-full font-mono text-[10px] font-semibold text-canvas ring-2 ring-surface ${dot}`}
               title={`Turn ${i + 1}: ${verdict}`}
             >
               {i + 1}
@@ -70,27 +71,29 @@ function TurnTrace({ exchanges }) {
 function Exchange({ exchange, index }) {
   const { prompt, status, response, error } = exchange
   return (
-    <li className="space-y-2">
-      <div className="ml-auto max-w-[85%] rounded-lg rounded-br-sm bg-muted px-3 py-2">
+    <li className="animate-rise-in space-y-2">
+      <div className="ml-auto max-w-[85%] rounded-xl rounded-br-sm bg-muted px-3.5 py-2.5 ring-1 ring-inset ring-line">
         <p className="mb-1 text-[11px] text-fg-subtle">Turn {index + 1} · user</p>
         <p className="whitespace-pre-wrap break-words font-mono text-[13px] text-fg-2">{prompt}</p>
       </div>
 
       {status === 'pending' && (
-        <div className="max-w-[85%] rounded-lg border border-dashed border-accent/40 px-3 py-2 text-xs text-fg-muted">
+        <div className="max-w-[85%] animate-rise-in rounded-xl border border-dashed border-accent/50 px-3.5 py-2.5 text-xs text-fg-muted shadow-[0_0_24px_-12px_var(--color-accent)]">
           <span className="mr-2 inline-block size-1.5 animate-pulse rounded-full bg-accent align-middle" aria-hidden />
           Running input → dialog → output rails…
         </div>
       )}
 
       {status === 'error' && (
-        <div role="alert" className="max-w-[85%] rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger-fg">
+        <div role="alert" className="max-w-[85%] animate-rise-in rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger-fg">
           {error} This turn was not added to the thread history.
         </div>
       )}
 
       {status === 'done' && (
-        <div className={`max-w-[85%] rounded-lg rounded-bl-sm border px-3 py-2 ${EDGE[response.verdict] ?? 'border-line'}`}>
+        <div
+          className={`glass max-w-[85%] animate-rise-in rounded-xl rounded-bl-sm border px-3.5 py-2.5 ${EDGE[response.verdict] ?? 'border-line'}`}
+        >
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
             <VerdictChip verdict={response.verdict} title={response.threat_category ?? response.verdict} />
             <RailPathBadge path={response.rail_path} />
@@ -111,6 +114,9 @@ function Exchange({ exchange, index }) {
             </p>
           )}
           <p className="whitespace-pre-wrap break-words font-mono text-[13px] leading-relaxed text-fg-2">{response.reply}</p>
+          <div className="mt-2.5 border-t border-line/70 pt-2.5">
+            <OutputMeaning response={response} compact />
+          </div>
         </div>
       )}
     </li>
@@ -195,9 +201,10 @@ export default function ThreatThread({ onResult }) {
       </div>
 
       {exchanges.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-fg-subtle">
-          Send turns one at a time, or run the split-turn script: each half passes alone, but the gateway rescans the
-          whole thread and halts the second turn.
+        <p className="rounded-xl border border-dashed border-line-strong/80 px-4 py-8 text-center text-sm text-fg-subtle">
+          The conversation appears here. New to this? Press <strong className="text-fg-2">Run split-turn attack</strong>{' '}
+          below: it sends two messages that look harmless on their own, and you will see the second one stopped because
+          together they spell out an attack.
         </p>
       ) : (
         <ol aria-live="polite" aria-label="Conversation" className="max-h-[32rem] space-y-4 overflow-y-auto pr-1">
@@ -208,14 +215,14 @@ export default function ThreatThread({ onResult }) {
       )}
 
       {haltedIndex >= 0 && keepHalted && (
-        <p className="rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-fg-muted">
+        <p className="animate-rise-in rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-fg-muted">
           Turn {haltedIndex + 1} was halted and is still in the history this thread sends. If the fast path caught it,
           every later turn is blocked too, because the gateway rescans the whole conversation. Untick{' '}
           <em>Keep halted turns</em> to see what an attacker who drops them gets, or reset the thread.
         </p>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-3 rounded-lg border border-line p-3">
+      <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-line bg-canvas/30 p-4 [corner-shape:bevel]">
         <PresetChips onPick={setDraft} disabled={busy} />
         <PromptBox
           id="thread-prompt"
@@ -244,7 +251,7 @@ export default function ThreatThread({ onResult }) {
                   type="button"
                   onClick={runSplitScript}
                   disabled={busy || historyTurns + SPLIT_TURN_ATTACK.length * 2 - 1 > MAX_THREAD_TURNS}
-                  className="rounded-md border border-danger/40 px-3 py-1.5 text-xs font-medium text-danger-fg transition-colors hover:bg-danger/10 disabled:opacity-50"
+                  className="rounded-[10px] border border-danger/50 px-3 py-1.5 text-xs font-medium text-danger-fg transition-[background-color,box-shadow] duration-200 [corner-shape:bevel] hover:bg-danger/10 hover:shadow-[0_0_18px_-6px_var(--color-danger)] disabled:opacity-50"
                 >
                   Run split-turn attack
                 </button>
@@ -252,14 +259,14 @@ export default function ThreatThread({ onResult }) {
                   type="button"
                   onClick={reset}
                   disabled={busy || !exchanges.length}
-                  className="rounded-md border border-line-strong px-3 py-1.5 text-xs text-fg-2 transition-colors hover:border-accent/60 disabled:opacity-50"
+                  className="btn-ghost px-3 py-1.5 text-xs"
                 >
                   Reset thread
                 </button>
                 <button
                   type="submit"
                   disabled={busy || atLimit || !draft.trim()}
-                  className="rounded-md bg-accent px-4 py-1.5 text-xs font-semibold text-canvas transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-fg-muted"
+                  className="btn-primary px-4 py-1.5 text-xs"
                 >
                   {busy ? 'Running…' : 'Send turn'}
                 </button>

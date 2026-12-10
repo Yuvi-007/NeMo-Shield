@@ -56,9 +56,9 @@ function Side({ title, caption, text }) {
   const counts = countRedactions(text)
   const changed = Object.keys(counts).length > 0
   return (
-    <div className="min-w-0 rounded-md border border-line bg-canvas/60 p-3">
+    <div className="min-w-0 rounded-xl border border-line bg-canvas/50 p-4 [corner-shape:bevel]">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h4 className="text-xs font-semibold text-fg">{title}</h4>
+        <h4 className="font-display text-sm text-fg">{title}</h4>
         <span
           className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset ${
             changed ? 'bg-warn/10 text-warn-fg ring-warn/30' : 'bg-ok/10 text-ok-fg ring-ok/30'

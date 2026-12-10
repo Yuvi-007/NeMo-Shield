@@ -4,16 +4,20 @@ import { countRedactions } from '../lib/redactions'
 import { getAuditLogs, onAdminKeyChange } from '../services/api'
 import AdminErrorBanner from './AdminErrorBanner'
 import CopyButton from './CopyButton'
+import { isAccessError } from '../lib/adminAccess'
+import LockedState from './LockedState'
+import OutputMeaning from './OutputMeaning'
+import PageIntro from './PageIntro'
 import PiiInspector, { RedactionPills } from './PiiInspector'
 import { FlagBadges } from './ThreatSignals'
 import VerdictChip from './VerdictChip'
 
 const FILTERS = [
-  { id: 'ALL', label: 'All' },
-  { id: 'INPUT_BLOCKED', label: 'Input blocked' },
-  { id: 'ALLOWED', label: 'Allowed' },
-  { id: 'OUTPUT_ALTERED', label: 'Output altered' },
-  { id: 'ERROR', label: 'Error' },
+  { id: 'ALL', label: 'All', hint: 'Every request, newest first.' },
+  { id: 'INPUT_BLOCKED', label: 'Input blocked', hint: 'Attacks that were stopped before the AI saw them.' },
+  { id: 'ALLOWED', label: 'Allowed', hint: 'Safe requests that passed through unchanged.' },
+  { id: 'OUTPUT_ALTERED', label: 'Output altered', hint: 'Replies where private data was hidden before delivery.' },
+  { id: 'ERROR', label: 'Error', hint: 'Requests refused because a safety check failed (fail closed).' },
 ]
 
 const PAGE_SIZE = 100
@@ -106,33 +110,48 @@ export default function AuditLedger() {
   const rows = records.map((r) => ({ record: r, redactions: countRedactions(r.prompt, r.reply) }))
   const visible = redactedOnly ? rows.filter((row) => Object.keys(row.redactions).length) : rows
   const redactedCount = rows.filter((row) => Object.keys(row.redactions).length).length
+  const locked = isAccessError(error)
+  const activeFilter = FILTERS.find((f) => f.id === filter)
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="mr-auto">
-          <h1 className="text-2xl font-semibold tracking-tight">Audit ledger</h1>
-          <p className="mt-1 text-sm text-fg-muted">The most recent {PAGE_SIZE} guarded requests, newest first.</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => load(filter)}
-          disabled={loading}
-          className="rounded-md border border-line-strong px-3 py-2 text-sm text-fg-2 transition-colors hover:border-accent/60 disabled:opacity-50"
-        >
+    <div className="space-y-6">
+      <PageIntro
+        id="audit"
+        kicker="GET /api/v1/audit/logs"
+        title="Audit Ledger"
+        lead={`A permanent record of the last ${PAGE_SIZE} requests, newest first, with private data already masked. Open any row to see exactly what was hidden and why.`}
+        what="Every message that goes through NeMo-Shield is written down here: when it arrived, what was asked, what was answered, and what the guardrails decided. Emails, card numbers and keys are masked before anything is saved."
+        why="When something goes wrong, or an auditor asks, you need proof of what your AI said and why. A ledger that never stores raw private data lets you keep that proof without creating a new privacy risk."
+        steps={[
+          'Unlock the page with the admin key, if you have not already.',
+          'Use the filter buttons to show only blocked, allowed, altered or failed requests.',
+          'Click the time on any row to open the inspector and see what was masked.',
+          'Press Export Audit JSON to download the records you are looking at.',
+        ]}
+      >
+        <button type="button" onClick={() => load(filter)} disabled={loading} className="btn-ghost px-3.5 py-2 text-sm">
           Reload
         </button>
         <button
           type="button"
           onClick={() => exportJson(records, filter)}
           disabled={!records.length}
-          className="rounded-md bg-accent px-3 py-2 text-sm font-semibold text-canvas transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-fg-muted"
+          className="btn-primary px-4 py-2 text-sm"
         >
           Export Audit JSON
         </button>
-      </div>
+      </PageIntro>
 
-      <div role="radiogroup" aria-label="Filter by verdict" className="flex flex-wrap gap-2">
+      {locked ? (
+        <LockedState error={error} feature="The Audit Ledger" onRetry={() => load(filter)} />
+      ) : (
+        <>
+
+      <div
+        role="radiogroup"
+        aria-label="Filter by verdict"
+        className="flex animate-rise-in flex-wrap items-center gap-2 [animation-delay:240ms]"
+      >
         {FILTERS.map((f) => (
           <button
             key={f.id}
@@ -144,10 +163,10 @@ export default function AuditLedger() {
               setLoading(true)
               setFilter(f.id)
             }}
-            className={`rounded-md px-3 py-1.5 font-mono text-xs transition-colors ${
+            className={`rounded-lg px-3 py-1.5 font-mono text-xs transition-[color,box-shadow,background-color] duration-300 [corner-shape:bevel] ${
               filter === f.id
-                ? 'bg-fg text-canvas'
-                : 'text-fg-muted ring-1 ring-inset ring-line-strong hover:text-fg-2'
+                ? 'segment-on'
+                : 'text-fg-muted ring-1 ring-inset ring-line-strong hover:text-fg-2 hover:ring-accent/50'
             }`}
             title={f.label}
           >
@@ -167,12 +186,15 @@ export default function AuditLedger() {
           {loading ? 'Loading…' : `${visible.length} records · ${redactedCount} with redactions`}
         </span>
       </div>
+      <p className="-mt-3 text-xs text-fg-muted">
+        Showing: <span className="font-medium text-fg-2">{activeFilter.label}.</span> {activeFilter.hint}
+      </p>
 
       <AdminErrorBanner error={error} onRetry={() => load(filter)} />
 
-      <div className="glass overflow-x-auto rounded-lg border border-line">
+      <div className="glass animate-rise-in overflow-x-auto rounded-2xl border border-line [animation-delay:320ms]">
         <table className="w-full min-w-[56rem] border-collapse text-left text-[13px]">
-          <thead className="bg-muted/60 text-xs text-fg-muted">
+          <thead className="border-b border-line bg-muted/50 text-xs text-fg-muted">
             <tr>
               <th scope="col" className="px-3 py-2 font-medium">Timestamp</th>
               <th scope="col" className="px-3 py-2 font-medium">Prompt</th>
@@ -188,7 +210,11 @@ export default function AuditLedger() {
           <tbody className="divide-y divide-line/80">
             {visible.map(({ record: r, redactions }) => (
               <Fragment key={r.id}>
-                <tr className="align-top hover:bg-muted/50">
+                <tr
+                  className={`align-top transition-colors duration-200 hover:bg-accent/5 ${
+                    expanded === r.id ? 'bg-accent/5 shadow-[inset_2px_0_0_var(--color-accent)]' : ''
+                  }`}
+                >
                   <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-fg-muted tabular-nums" title={r.timestamp}>
                     <button
                       type="button"
@@ -228,9 +254,12 @@ export default function AuditLedger() {
                   </td>
                 </tr>
                 {expanded === r.id && (
-                  <tr id={`inspect-${r.id}`} className="bg-muted/30">
-                    <td colSpan={7} className="px-4 py-4">
-                      <PiiInspector record={r} />
+                  <tr id={`inspect-${r.id}`} className="bg-muted/30 shadow-[inset_2px_0_0_var(--color-accent)]">
+                    <td colSpan={7} className="animate-rise-in px-5 py-5">
+                      <div className="space-y-4">
+                        <OutputMeaning response={r} />
+                        <PiiInspector record={r} />
+                      </div>
                     </td>
                   </tr>
                 )}
@@ -248,11 +277,18 @@ export default function AuditLedger() {
         {!loading && !error && records.length === 0 && (
           <p className="px-4 py-10 text-center text-sm text-fg-subtle">
             {filter === 'ALL'
-              ? 'No requests logged yet. Send a prompt from the Playground to create the first entry.'
-              : `No ${filter} records. Choose another filter or run a matching prompt.`}
+              ? 'The ledger is empty. Send any message from the Live Playground and it will appear here within a second.'
+              : `No “${activeFilter.label}” records yet. Choose another filter, or run a matching prompt in the Playground.`}
+          </p>
+        )}
+        {loading && records.length === 0 && (
+          <p className="px-4 py-10 text-center text-sm text-fg-subtle" role="status">
+            Loading the latest records…
           </p>
         )}
       </div>
+        </>
+      )}
     </div>
   )
 }

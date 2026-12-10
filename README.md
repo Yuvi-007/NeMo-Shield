@@ -2,6 +2,13 @@
 
 A runtime guardrails gateway for LLM applications, built on NVIDIA NeMo Guardrails (Colang 2.x) and FastAPI.
 
+**Live demo**
+
+- **Live Console:** <https://nemo-shield.vercel.app>
+- **Live API Health Check:** <https://nemo-shield-api.onrender.com/api/v1/health>
+
+> **Note:** The backend runs on Render's free tier, so the first request after a period of inactivity can take about 50 seconds while the service wakes up; the console may show *Offline* until it does. The public demo uses the deterministic mock LLM, alongside the live Colang 2.x guardrails and the MongoDB audit ledger, so every rail, verdict, and audit record is real, but model replies are canned.
+
 ![NeMo-Shield Product Tour](docs/assets/demo.gif)
 
 Every prompt is canonicalized and scored before any model call. High-confidence injections are rejected in about 40 µs, without starting the Colang runtime. Everything else goes through NeMo input, dialog, and output rails. Model output is scanned for credentials and PII before it leaves the gateway, and each request is written, with PII removed, to a MongoDB audit ledger that only admins can read.

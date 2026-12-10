@@ -22,8 +22,8 @@ export default class ErrorBoundary extends Component {
     const { error } = this.state
     if (!error) return this.props.children
     return (
-      <section role="alert" className="glass rounded-lg border border-danger/40 px-5 py-6">
-        <h2 className="text-base font-semibold text-danger-fg">{this.props.title ?? 'This view hit an error'}</h2>
+      <section role="alert" className="glass animate-rise-in rounded-2xl border border-danger/40 px-6 py-7">
+        <h2 className="font-display text-xl text-danger-fg">{this.props.title ?? 'This view hit an error'}</h2>
         <p className="mt-1 text-sm text-fg-muted">
           The rest of the console still works. This usually means the gateway sent data the console did not expect.
         </p>
@@ -33,7 +33,7 @@ export default class ErrorBoundary extends Component {
         <button
           type="button"
           onClick={this.reset}
-          className="mt-4 rounded-md border border-line-strong px-3 py-1.5 text-sm text-fg-2 transition-colors hover:border-accent/60"
+          className="btn-ghost mt-4 px-3.5 py-2 text-sm"
         >
           Try again
         </button>

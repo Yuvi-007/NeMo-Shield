@@ -1,12 +1,6 @@
 import { KeyRound, LockKeyhole, ServerCrash, ShieldAlert } from 'lucide-react'
+import { openAdminKey as focusAdminKey } from '../lib/adminAccess'
 import { describeError, errorKind } from '../services/api'
-import { ADMIN_KEY_INPUT_ID } from './Toaster'
-
-function focusAdminKey() {
-  const input = document.getElementById(ADMIN_KEY_INPUT_ID)
-  input?.focus()
-  input?.select()
-}
 
 const VARIANTS = {
   unauthorized: { Icon: KeyRound, title: '401 Unauthorized', tone: 'border-danger/40 bg-danger/10 text-danger-fg', keyAction: true },
@@ -24,10 +18,15 @@ export default function AdminErrorBanner({ error, onRetry }) {
   const { Icon } = variant
 
   return (
-    <div role="alert" className={`flex flex-wrap items-start gap-3 rounded-md border px-4 py-3 ${variant.tone}`}>
-      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
+    <div
+      role="alert"
+      className={`flex animate-rise-in flex-wrap items-start gap-3 rounded-xl border px-4 py-3.5 backdrop-blur-md [corner-shape:bevel] ${variant.tone}`}
+    >
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-current/10 ring-1 ring-inset ring-current/30 [corner-shape:bevel]">
+        <Icon className="size-4" aria-hidden />
+      </span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">{variant.title}</p>
+        <p className="font-display text-sm tracking-[-0.01em]">{variant.title}</p>
         <p className="mt-0.5 text-sm text-fg-muted">{describeError(error)}</p>
       </div>
       <div className="flex gap-2">
@@ -35,7 +34,7 @@ export default function AdminErrorBanner({ error, onRetry }) {
           <button
             type="button"
             onClick={focusAdminKey}
-            className="rounded-md border border-current/40 px-2.5 py-1 text-xs font-medium hover:bg-muted"
+            className="rounded-md border border-current/40 px-2.5 py-1 text-xs font-medium transition-colors [corner-shape:bevel] hover:bg-current/10"
           >
             Enter admin key
           </button>
@@ -44,7 +43,7 @@ export default function AdminErrorBanner({ error, onRetry }) {
           <button
             type="button"
             onClick={onRetry}
-            className="rounded-md border border-line-strong px-2.5 py-1 text-xs text-fg-2 hover:border-accent/60"
+            className="btn-ghost px-2.5 py-1 text-xs"
           >
             Retry
           </button>

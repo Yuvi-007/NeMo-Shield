@@ -23,9 +23,9 @@ export default function VerdictChip({ verdict, title, animate = true }) {
     <span
       key={verdict}
       title={title ?? verdict}
-      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset transition-colors ${animate ? 'animate-chip-in' : ''} ${style.className}`}
+      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset transition-colors [corner-shape:bevel] ${animate ? 'animate-chip-in' : ''} ${style.className}`}
     >
-      <span aria-hidden className={`size-1.5 rounded-full ${style.dot}`} />
+      <span aria-hidden className={`size-1.5 rounded-full shadow-[0_0_8px_currentColor] ${style.dot}`} />
       {style.label}
     </span>
   )

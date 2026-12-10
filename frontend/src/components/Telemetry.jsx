@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getTelemetry, onAdminKeyChange } from '../services/api'
+import { useCountUp, useTilt } from '../lib/motion'
 import AdminErrorBanner from './AdminErrorBanner'
 import RailBreakdown from './RailBreakdown'
+import { isAccessError } from '../lib/adminAccess'
+import LockedState from './LockedState'
+import PageIntro from './PageIntro'
 
 // OWASP Top 10 for LLM Applications (2025). `covered` mirrors the README controls matrix:
 // every category marked Partial there (LLM01, LLM02, LLM07, LLM10) has an active control.
@@ -39,15 +43,23 @@ function bucketThreats(distribution = {}) {
   return { counts, other }
 }
 
-function Kpi({ label, value, unit, detail, accent }) {
+/** KPI slab: the number counts to its new value and the slab tilts toward the pointer. */
+function Kpi({ label, value, decimals = 0, unit, detail, accent, index = 0 }) {
+  const tiltRef = useTilt()
+  const shown = useCountUp(value)
+
   return (
-    <div className="glass rounded-lg border border-line px-4 py-4">
+    <div
+      ref={tiltRef}
+      style={{ '--i': index }}
+      className="glass tilt relative overflow-hidden rounded-2xl border border-line px-5 py-5"
+    >
       <p className="text-sm text-fg-muted">{label}</p>
-      <p className={`mt-2 text-3xl font-semibold tracking-tight tabular-nums ${accent ?? 'text-fg'}`}>
-        {value}
-        {unit && <span className="ml-1 text-base font-normal text-fg-subtle">{unit}</span>}
+      <p className={`mt-3 font-display text-[2.15rem] leading-none tabular-nums ${accent ?? 'text-fg'}`}>
+        {shown.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}
+        {unit && <span className="ml-1.5 font-sans text-base font-normal tracking-normal text-fg-subtle">{unit}</span>}
       </p>
-      {detail && <p className="mt-1 text-xs text-fg-subtle">{detail}</p>}
+      {detail && <p className="mt-2 text-xs text-fg-subtle">{detail}</p>}
     </div>
   )
 }
@@ -102,59 +114,101 @@ export default function Telemetry() {
   const { counts, other } = bucketThreats(data?.threat_distribution)
   const threatTotal = Object.values(counts).reduce((a, b) => a + b, 0) + other
   const peak = Math.max(1, ...Object.values(counts), other)
+  const locked = isAccessError(error)
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="mr-auto">
-          <h1 className="text-2xl font-semibold tracking-tight">Telemetry</h1>
-          <p className="mt-1 text-sm text-fg-muted">
-            Aggregated from every guarded request in the audit ledger.
+    <div className="space-y-8">
+      <PageIntro
+        id="telemetry"
+        kicker="GET /api/v1/telemetry"
+        title="Security Telemetry"
+        lead={
+          <>
+            A live scoreboard for your AI&rsquo;s safety: how many requests came in, how many were stopped or cleaned,
+            how fast the checks are, and which kinds of attack showed up.
             {updatedAt && <span className="text-fg-subtle"> Updated {updatedAt.toLocaleTimeString()}.</span>}
-          </p>
-        </div>
-        <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-fg-muted">
+          </>
+        }
+        what="It adds up every request in the audit ledger and turns the totals into simple numbers and bars. Switch on Live and it refreshes itself every 15 seconds."
+        why="Numbers tell you whether the guardrails are working and whether they cost you speed. A sudden rise in blocked requests can mean someone is actively attacking your app."
+        steps={[
+          'Unlock the page with the admin key, if you have not already.',
+          'Read the four cards first: total requests, share blocked, share clean, and average check time.',
+          'Scroll to the OWASP list to see which known attack types were seen. Rows with “no rail” are not covered yet.',
+          'Tick Live to keep the numbers updating while you test in another tab.',
+        ]}
+      >
+        <label className="segmented cursor-pointer items-center gap-2 px-3 py-2 text-sm text-fg-muted has-[:checked]:text-fg has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent">
           <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} className="accent-accent" />
           Live
-          {live && <span className="size-1.5 animate-pulse rounded-full bg-ok" aria-hidden />}
+          <span className="relative flex size-1.5" aria-hidden>
+            {live && <span className="absolute inset-0 animate-ping rounded-full bg-ok opacity-70" />}
+            <span className={`relative size-1.5 rounded-full ${live ? 'bg-ok' : 'bg-fg-faint'}`} />
+          </span>
           <span className="sr-only">refresh every 15 seconds</span>
         </label>
-        <button
-          type="button"
-          onClick={refresh}
-          disabled={loading}
-          className="rounded-md border border-line-strong px-3 py-2 text-sm text-fg-2 transition-colors hover:border-accent/60 disabled:opacity-50"
-        >
+        <button type="button" onClick={refresh} disabled={loading} className="btn-ghost px-3.5 py-2 text-sm">
           {loading ? 'Refreshing…' : 'Refresh'}
         </button>
-      </div>
+      </PageIntro>
+
+      {locked ? (
+        <LockedState error={error} feature="Security Telemetry" onRetry={refresh} />
+      ) : (
+        <>
 
       <AdminErrorBanner error={error} onRetry={refresh} />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi label="Total requests" value={total.toLocaleString()} detail="Through /guard/chat" />
+      <div className="stagger grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Kpi index={0} label="Total requests" value={total} detail="Through /guard/chat" />
         <Kpi
+          index={1}
           label="Block rate"
-          value={(data?.block_rate_pct ?? 0).toFixed(1)}
+          value={data?.block_rate_pct ?? 0}
+          decimals={1}
           unit="%"
           accent="text-danger-fg"
           detail={`${data?.blocked_requests ?? 0} halted at the input rail`}
         />
         <Kpi
+          index={2}
           label="Clean pass"
-          value={cleanPct.toFixed(1)}
+          value={cleanPct}
+          decimals={1}
           unit="%"
           accent="text-ok-fg"
           detail={`${data?.altered_requests ?? 0} passed with redaction`}
         />
-        <Kpi label="Avg latency" value={(data?.avg_latency_ms ?? 0).toFixed(1)} unit="ms" detail="End-to-end, rails included" />
+        <Kpi
+          index={3}
+          label="Avg latency"
+          value={data?.avg_latency_ms ?? 0}
+          decimals={1}
+          unit="ms"
+          detail="End-to-end, rails included"
+        />
       </div>
+
+      {data && total > 0 && (
+        <section aria-label="What these numbers mean" className="glass animate-rise-in rounded-2xl border border-accent/30 p-5 [animation-delay:360ms]">
+          <p className="text-xs font-medium text-fg-muted">What these numbers mean</p>
+          <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-fg-2">
+            Out of <strong className="text-fg">{total}</strong> requests, <strong className="text-fg">{data.blocked_requests}</strong>{' '}
+            {data.blocked_requests === 1 ? 'was an attack' : 'were attacks'} stopped before reaching the AI, and{' '}
+            <strong className="text-fg">{data.altered_requests}</strong> had private data hidden from the reply. On average
+            each check took <strong className="text-fg">{(data.avg_latency_ms ?? 0).toFixed(1)} ms</strong>
+            {(data.avg_latency_ms ?? 0) <= 100
+              ? ', quicker than a blink (about 100 ms), so users will not notice it.'
+              : ', which includes the time the AI model spends writing its answer.'}
+          </p>
+        </section>
+      )}
 
       <RailBreakdown data={data} />
 
-      <section className="glass rounded-lg border border-line">
-        <header className="flex flex-wrap items-baseline gap-2 border-b border-line px-4 py-3">
-          <h2 className="mr-auto text-base font-semibold">Threats by OWASP LLM Top 10 (2025)</h2>
+      <section className="glass animate-rise-in rounded-2xl border border-line [animation-delay:420ms]">
+        <header className="flex flex-wrap items-baseline gap-2 border-b border-line px-5 py-4">
+          <h2 className="mr-auto font-display text-lg">Threats by OWASP LLM Top 10 (2025)</h2>
           <span className="text-xs text-fg-subtle tabular-nums">{threatTotal} flagged requests</span>
         </header>
 
@@ -163,14 +217,17 @@ export default function Telemetry() {
             const count = counts[cat.id]
             const share = threatTotal ? (count / threatTotal) * 100 : 0
             return (
-              <li key={cat.id} className="grid grid-cols-[4rem_1fr] items-center gap-x-4 gap-y-1.5 px-4 py-2.5 sm:grid-cols-[4rem_16rem_1fr_5rem]">
-                <span className="font-mono text-xs text-fg-subtle">{cat.id}</span>
+              <li
+                key={cat.id}
+                className="grid grid-cols-[4rem_1fr] items-center gap-x-4 gap-y-1.5 px-5 py-3 transition-colors hover:bg-accent/5 sm:grid-cols-[4rem_16rem_1fr_5rem]"
+              >
+                <span className={`font-mono text-xs ${cat.covered ? 'text-accent' : 'text-fg-subtle'}`}>{cat.id}</span>
                 <span className={`text-sm ${cat.covered ? 'text-fg-2' : 'text-fg-subtle'}`}>
                   {cat.name}
                   {!cat.covered && <span className="ml-2 text-xs text-fg-subtle">no rail</span>}
                 </span>
                 <div
-                  className="col-span-2 h-2 overflow-hidden rounded-full bg-muted sm:col-span-1"
+                  className="col-span-2 h-1.5 rounded-full bg-muted sm:col-span-1"
                   role="meter"
                   aria-label={`${cat.name} share`}
                   aria-valuemin={0}
@@ -178,7 +235,11 @@ export default function Telemetry() {
                   aria-valuenow={Math.round(share)}
                 >
                   <div
-                    className={`h-full rounded-full transition-[width] duration-500 ${cat.id === 'LLM02' ? 'bg-warn' : 'bg-danger'}`}
+                    className={`h-full rounded-full transition-[width] duration-700 ease-out-expo ${
+                      cat.id === 'LLM02'
+                        ? 'bg-warn shadow-[0_0_12px_-1px_var(--color-warn)]'
+                        : 'bg-danger shadow-[0_0_12px_-1px_var(--color-danger)]'
+                    }`}
                     style={{ width: `${(count / peak) * 100}%` }}
                   />
                 </div>
@@ -197,10 +258,13 @@ export default function Telemetry() {
         )}
         {!loading && threatTotal === 0 && !error && (
           <p className="border-t border-line px-4 py-3 text-sm text-fg-subtle">
-            No threats recorded yet. Run an attack from the Playground, then refresh.
+            No attacks recorded yet. Open the Live Playground, run the Prompt Injection attack, then come back and press
+            Refresh to see it counted here.
           </p>
         )}
       </section>
+        </>
+      )}
     </div>
   )
 }

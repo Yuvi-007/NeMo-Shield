@@ -134,6 +134,10 @@ Known gaps and the roadmap are in the [threat model](docs/TECHNICAL.md#11-residu
 pytest -q
 ```
 
+## License
+
+[MIT](LICENSE)
+
 ---
 
 <p align="center">

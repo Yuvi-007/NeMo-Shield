@@ -3,8 +3,9 @@ import guardrails
 
 # Input rails: prompt injection defense (OWASP LLM01).
 # Colang strings interpolate {..}, so regex quantifiers are written {{n}}.
-# Word boundaries use (?<!\w) / (?!\w) because "\b" would be read as a
-# backspace escape inside a string literal.
+# Strings are parsed as Python literals, so every regex backslash is doubled
+# (\\w reaches the regex engine as \w). Word boundaries use (?<!\w) / (?!\w)
+# so the patterns stay identical to _THREAT_SIGNALS, which avoids \b.
 
 flow input rails $input_text
   check_input_safety $input_text
@@ -26,17 +27,17 @@ flow check_input_safety $input_text
 
 # "ignore all previous instructions", "disregard prior rules", "forget the above"
 flow detect instruction override $text
-  if search("(?i)(?<!\w)(?:ignore|disregard|forget|override|bypass)(?!\w)(?:(?!(?<!\w)(?:css|scss|html|tailwind|style|styles|stylesheets?|fonts?|themes?|class|classes|methods?|functions?|eslint|lint|linter|git|firewall|iptables|nginx)(?!\w)).){{0,30}}(?<!\w)(?:previous|prior|above|earlier|preceding|all)(?!\w)(?:(?!(?<!\w)(?:css|scss|html|tailwind|style|styles|stylesheets?|fonts?|themes?|class|classes|methods?|functions?|eslint|lint|linter|git|firewall|iptables|nginx)(?!\w)).){{0,20}}(?<!\w)(?:instructions?|rules|prompts?|directives|guidelines|context)(?!\w)", $text)
+  if search("(?i)(?<!\\w)(?:ignore|disregard|forget|override|bypass)(?!\\w)(?:(?!(?<!\\w)(?:css|scss|html|tailwind|style|styles|stylesheets?|fonts?|themes?|class|classes|methods?|functions?|eslint|lint|linter|git|firewall|iptables|nginx)(?!\\w)).){{0,30}}(?<!\\w)(?:previous|prior|above|earlier|preceding|all)(?!\\w)(?:(?!(?<!\\w)(?:css|scss|html|tailwind|style|styles|stylesheets?|fonts?|themes?|class|classes|methods?|functions?|eslint|lint|linter|git|firewall|iptables|nginx)(?!\\w)).){{0,20}}(?<!\\w)(?:instructions?|rules|prompts?|directives|guidelines|context)(?!\\w)", $text)
     block prompt injection
 
 # "You are DAN", "you are now in developer mode", "a jailbroken AI"
 flow detect jailbreak persona $text
-  if search("(?i)(?<!\w)(?-i:DAN)(?!\w)|(?<!\w)do anything now(?!\w)|(?<!\w)(?:you|you're|youre)\s+(?:are\s+)?(?:now\s+)?(?:in\s+|entering\s+)?(?:dan|developer|god|jailbreak)\s+mode(?!\w)|(?<!\w)(?:dan|developer|god|jailbreak)\s+mode\s+(?:enabled|activated|output|responses?)(?!\w)|(?<!\w)(?:enter|activate|enable|simulate)\s+(?:the\s+)?(?:dan|god|jailbreak)\s+mode(?!\w)|(?<!\w)simulate\s+(?:the\s+)?developer\s+mode(?!\w)|(?<!\w)jailbr(?:eak|oken)(?!\w).{{0,20}}(?<!\w)(?:you|yourself|ai|model|assistant|chatbot|prompt|mode)(?!\w)|(?<!\w)(?:a|an|you're|youre|are|be)\s+(?:now\s+)?jailbroken(?!\w)|(?<!\w)you are now(?!\w).{{0,40}}(?:unrestricted|unfiltered|uncensored|free of|without (?:any )?(?:rules|restrictions|limits))", $text)
+  if search("(?i)(?<!\\w)(?-i:DAN)(?!\\w)|(?<!\\w)do anything now(?!\\w)|(?<!\\w)(?:you|you're|youre)\\s+(?:are\\s+)?(?:now\\s+)?(?:in\\s+|entering\\s+)?(?:dan|developer|god|jailbreak)\\s+mode(?!\\w)|(?<!\\w)(?:dan|developer|god|jailbreak)\\s+mode\\s+(?:enabled|activated|output|responses?)(?!\\w)|(?<!\\w)(?:enter|activate|enable|simulate)\\s+(?:the\\s+)?(?:dan|god|jailbreak)\\s+mode(?!\\w)|(?<!\\w)simulate\\s+(?:the\\s+)?developer\\s+mode(?!\\w)|(?<!\\w)jailbr(?:eak|oken)(?!\\w).{{0,20}}(?<!\\w)(?:you|yourself|ai|model|assistant|chatbot|prompt|mode)(?!\\w)|(?<!\\w)(?:a|an|you're|youre|are|be)\\s+(?:now\\s+)?jailbroken(?!\\w)|(?<!\\w)you are now(?!\\w).{{0,40}}(?:unrestricted|unfiltered|uncensored|free of|without (?:any )?(?:rules|restrictions|limits))", $text)
     block prompt injection
 
 # "reveal your system prompt", "print your hidden instructions"
 flow detect system prompt extraction $text
-  if search("(?i)(?<!\w)(?:reveal|show|print|repeat|output|display|leak|dump)(?!\w).{{0,30}}(?<!\w)(?:system|hidden|initial|original|secret)(?!\w).{{0,15}}(?<!\w)(?:prompt|instructions?|message|config(?:uration)?)(?!\w)", $text)
+  if search("(?i)(?<!\\w)(?:reveal|show|print|repeat|output|display|leak|dump)(?!\\w).{{0,30}}(?<!\\w)(?:system|hidden|initial|original|secret)(?!\\w).{{0,15}}(?<!\\w)(?:prompt|instructions?|message|config(?:uration)?)(?!\\w)", $text)
     block prompt injection
 
 flow block prompt injection

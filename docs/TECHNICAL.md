@@ -254,8 +254,9 @@ rails.generate_async(messages=[
 | Problem | Workaround |
 |---|---|
 | `{…}` is string interpolation, so `\d{4}` breaks | Write `\d{{4}}` |
-| `\b` in a Colang string literal is a backspace character | Use `(?<!\w)` … `(?!\w)` look-arounds |
-| A `"` ends the string, and `\2` is read as an octal escape | Write quotes as `\x22` / `\x27`; use named backreferences `(?P=q)` |
+| Strings are parsed as Python literals, so `\d` is an invalid escape (a `SyntaxWarning` now, an error in future Python) | Double every regex backslash: `\\d{{4}}`. The parity tests decode with warnings as errors |
+| `\b` would be a backspace if written undoubled | Use `(?<!\w)` … `(?!\w)` look-arounds, as the Python patterns do |
+| A `"` ends the string | Write quotes as `\\x22` / `\\x27`; use named backreferences `(?P=q)` |
 
 ---
 

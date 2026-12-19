@@ -594,8 +594,10 @@ def test_exhausted_check_does_not_consume_budget():
 # PII redaction: the Colang detector and the Python masker must agree.
 # ---------------------------------------------------------------------------
 
+import ast  # noqa: E402
 import asyncio  # noqa: E402
 import re  # noqa: E402
+import warnings  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 OUTPUT_RAILS = Path(__file__).resolve().parent.parent / "config" / "rails" / "output_rails.co"
@@ -616,14 +618,30 @@ PII_CORPUS = [
 ]
 
 
+def _colang_search_patterns(path):
+    """The search() regexes in a Colang file, decoded the way NeMo evaluates them.
+
+    NeMo collapses {{ }} and then parses each string as a Python literal, so a
+    regex backslash must be written doubled (\\\\w). An undoubled one is an
+    invalid escape (SyntaxWarning today, an error in future Python); fail on it.
+    """
+    source = path.read_text(encoding="utf-8")
+    patterns = []
+    for raw in re.findall(r'search\("((?:[^"\\]|\\.)*)"', source):
+        literal = '"' + raw.replace("{{", "{").replace("}}", "}") + '"'
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", SyntaxWarning)
+            patterns.append(ast.literal_eval(literal))
+    return patterns
+
+
 def _colang_detectors():
-    """Extract the search() regexes from output_rails.co, undoing Colang's {{ }} escaping."""
-    source = OUTPUT_RAILS.read_text(encoding="utf-8")
-    raw = re.findall(r'search\("((?:[^"\\]|\\.)*)"', source)
+    """Compiled search() regexes from output_rails.co."""
+    raw = _colang_search_patterns(OUTPUT_RAILS)
     from backend.routes import _actions
 
     assert len(raw) == len(_actions._MASKING_RULES), "output_rails.co needs one detector per masker rule"
-    return [re.compile(rx.replace("{{", "{").replace("}}", "}")) for rx in raw]
+    return [re.compile(rx) for rx in raw]
 
 
 @pytest.mark.parametrize("text", PII_CORPUS)
@@ -1455,9 +1473,7 @@ def test_production_app_still_serves_the_api(monkeypatch):
 
 
 def _colang_detector_sources():
-    source = OUTPUT_RAILS.read_text(encoding="utf-8")
-    raw = re.findall(r'search\("((?:[^"\\]|\\.)*)"', source)
-    return [rx.replace("{{", "{").replace("}}", "}") for rx in raw]
+    return _colang_search_patterns(OUTPUT_RAILS)
 
 
 def test_colang_output_rail_mirrors_every_masker_rule():
@@ -2168,9 +2184,7 @@ LAYER1_SIGNALS = ("instruction_override", "jailbreak_persona", "system_prompt_ex
 
 
 def _input_rail_detectors():
-    source = INPUT_RAILS.read_text(encoding="utf-8")
-    raw = re.findall(r'search\("((?:[^"\\]|\\.)*)"', source)
-    return [rx.replace("{{", "{").replace("}}", "}") for rx in raw]
+    return _colang_search_patterns(INPUT_RAILS)
 
 
 def test_colang_layer1_is_identical_to_python_signals():

@@ -341,11 +341,11 @@ async def _guard(turns: Sequence[ChatTurn]) -> GuardResult:
 
     trace = start_trace()
     masked_turns = [await mask_user_text(turn.content) for turn in turns]
-    input_redacted = any(masked != turn.content for masked, turn in zip(masked_turns, turns))
+    input_redacted = any(masked != turn.content for masked, turn in zip(masked_turns, turns, strict=True))
     latest = unicodedata.normalize("NFC", masked_turns[-1])
     history = [
         {"role": turn.role, "content": unicodedata.normalize("NFC", masked)}
-        for turn, masked in zip(turns[:-1], masked_turns[:-1])
+        for turn, masked in zip(turns[:-1], masked_turns[:-1], strict=True)
     ]
 
     def failure(status_code: int, detail: str) -> GuardrailFailure:

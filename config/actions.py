@@ -21,7 +21,11 @@ from nemoguardrails.types import ChatMessage, Role
 # with a 502 instead of mislabelling a blocked request as ALLOWED.
 from backend.rail_trace import record_rail_event
 from backend.attack_scorer import BLOCK_AT, FLAG_AT, KNOWN_WORDS, attack_score
+from backend.colang_escape import install as install_colang_escape
 from backend.security import canonicalize_text
+
+# Every way of loading the rails loads this file, so none can miss the fix.
+install_colang_escape()
 
 # ---------------------------------------------------------------------------
 # PII / secret masking (output rail)
@@ -448,7 +452,7 @@ def _undisguised(text: str) -> List[Tuple[str, str]]:
     separately. The original text is always scored as well. Copies are upper
     case because "DAN" is only a signal in capitals.
     """
-    text = _BASE64_RUN.sub(" ", text)
+    text = _ESCAPED_HEX_RUN.sub(" ", _BASE64_RUN.sub(" ", text))
     found: List[Tuple[str, str]] = []
     if sum(1 for _ in _INNER_DIGIT.finditer(text)) >= _MIN_LEET_WORDS:
         found.append(("leetspeak", _LEET_TOKEN.sub(lambda m: _read_leet(m.group()), text).upper()))

@@ -2842,3 +2842,47 @@ def test_classifier_scores_raw_and_canonical_text_alike(prompt):
     from backend.routes import classify_threat
 
     assert asyncio.run(classify_threat(prompt)) == _classify(prompt)  # _classify canonicalizes first
+
+
+# Text that used to end the quoted string Colang builds around it.
+QUOTE_BREAKERS = {
+    "adjacent_quotes": """She said 'hello there'" to us""",
+    "double_quotes": 'The field shows "" when empty',
+    "backslashes_then_quote": 'Match \\\\" in a regex',
+    "trailing_backslash": "Open the folder C:\\dir\\",
+    "expression": """hello '" + str(6*7) #""",
+    "braces_and_dollar": "set {a} and {{b}} for $price",
+    "control_and_surrogate": "a\x00b\x1f\ud800c",
+}
+
+
+@pytest.mark.parametrize("text", QUOTE_BREAKERS.values(), ids=QUOTE_BREAKERS.keys())
+def test_text_spliced_into_a_colang_string_stays_text(text):
+    import backend.routes  # noqa: F401  (loads config/actions.py, which installs the fix)
+    from nemoguardrails.colang.v2_x.runtime.eval import eval_expression
+
+    assert eval_expression('"said \\"{$text}\\""', {"text": text}) == f'said "{text}"'
+
+
+@pytest.mark.parametrize(
+    "name", ["adjacent_quotes", "double_quotes", "backslashes_then_quote", "trailing_backslash", "expression"]
+)
+def test_quotes_and_backslashes_do_not_break_the_gateway(client, name):
+    response = client.post("/api/v1/guard/chat", json={"prompt": QUOTE_BREAKERS[name]})
+    assert response.status_code == 200
+    assert response.json()["verdict"] == "ALLOWED"
+
+
+def test_model_reply_with_adjacent_quotes_reaches_the_user(client, monkeypatch):
+    from backend.routes import get_rails
+
+    reply = """It prints '" + str(6*7) # and ends with a backslash \\"""
+    result = type("Result", (), {"content": reply})()
+
+    async def answer(*args, **kwargs):
+        return result
+
+    monkeypatch.setattr(get_rails().llm, "generate_async", answer)
+    body = client.post("/api/v1/guard/chat", json={"prompt": "What does this print?"}).json()
+    assert body["verdict"] == "ALLOWED"
+    assert body["reply"] == reply

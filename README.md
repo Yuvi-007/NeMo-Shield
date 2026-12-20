@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/Yuvi-007/NeMo-Shield/actions/workflows/ci.yml"><img src="https://github.com/Yuvi-007/NeMo-Shield/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/pytest-558%20passing-2ea44f" alt="558 tests passing">
+  <img src="https://img.shields.io/badge/pytest-575%20passing-2ea44f" alt="575 tests passing">
   <img src="https://img.shields.io/badge/NeMo%20Guardrails-0.24.1%20%C2%B7%20Colang%202.x-76B900" alt="NeMo Guardrails 0.24.1, Colang 2.x">
   <img src="https://img.shields.io/badge/FastAPI-0.162-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
@@ -35,7 +35,7 @@
 
 | Risk | What NeMo-Shield does |
 |---|---|
-| **Prompt injection.** "Ignore all previous instructions…" | Scores every prompt before the model runs. Known attacks are refused in **under 1 ms** and the model is never called. |
+| **Prompt injection.** "Ignore all previous instructions…" | Scores every prompt before the model runs. Known attack patterns are refused in **under 1 ms** and the model is never called. |
 | **Data leaks.** The model repeats an email, card number or API key | Masks replies with **17 rules** (emails, cards, cloud and vendor keys, JWTs, passwords, phones, SSNs) before anyone sees them. |
 | **No visibility.** Nobody can say what the AI was asked or said | Writes every request to an **admin-only audit ledger**, with private data masked before it is stored. |
 
@@ -45,7 +45,7 @@ Every request takes the same five stages. The response's `rail_path` names the o
 
 | Stage | `rail_path` | What happens |
 |---|---|---|
-| 1. Gateway fast path | `FAST_PATH` | Canonicalize, then score with 13 fixed signals plus a small learned scorer. Score ≥ 0.70 → fixed refusal in ~0.1 ms. |
+| 1. Gateway fast path | `FAST_PATH` | Canonicalize, then score with 13 fixed signals, refusing a match in ~0.1 ms. Otherwise a word scorer and a small language model read the prompt too. Score ≥ 0.70 → fixed refusal. |
 | 2. Colang input rail | `COLANG_INPUT` | NeMo Guardrails `search()` detectors + the same classifier. A match calls `abort`. |
 | 3. The LLM | — | Only clean prompts reach the model, with personal data masked first (`INPUT_REDACTED`). |
 | 4. Colang output rail | `COLANG_OUTPUT` | One detector per masking rule rewrites the reply. |
@@ -128,7 +128,7 @@ Known gaps and the roadmap are in the [threat model](docs/TECHNICAL.md#11-residu
 
 ## Testing and CI
 
-**558 pytest cases** run with no network, key or database: injection and obfuscation blocking, PII masking, ReDoS budgets, auth and rate limits, and contract checks that keep this README and the site in sync with the backend. CI runs three jobs on every pull request: `test` (pytest), `frontend` (lint and build) and `audit` (`pip-audit` on pinned dependencies).
+**575 pytest cases** run with no network, key or database: injection and obfuscation blocking, PII masking, ReDoS budgets, auth and rate limits, and contract checks that keep this README and the site in sync with the backend. CI runs three jobs on every pull request: `test` (pytest), `frontend` (lint and build) and `audit` (`pip-audit` on pinned dependencies).
 
 ```bash
 pytest -q

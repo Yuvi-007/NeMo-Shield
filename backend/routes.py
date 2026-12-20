@@ -83,6 +83,7 @@ def _load_actions_module():
 
 _actions = _load_actions_module()
 classify_threat = _actions.classify_threat
+classify_history = _actions.classify_history
 mask_sensitive_entities = _actions.mask_sensitive_entities
 # Single source of truth: every token the masker can emit marks a reply as altered.
 REDACTION_TOKENS = _actions.REDACTION_TOKENS
@@ -275,7 +276,7 @@ async def _scan_conversation(turns: Sequence[ChatTurn]) -> Dict[str, Any]:
     worst = latest
     decoded = latest.get("decoded_payloads", 0)
     for text in texts:
-        result = await classify_threat(canonicalize_text(text))
+        result = await classify_history(canonicalize_text(text))
         decoded += result.get("decoded_payloads", 0)
         if result["confidence"] > worst["confidence"]:
             worst = result

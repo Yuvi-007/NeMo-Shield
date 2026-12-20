@@ -38,7 +38,7 @@ Built for teams putting an LLM in front of real users, and for anyone who wants 
 | **Persistence** | MongoDB Atlas via `motor` (async), with an in-memory fallback |
 | **Product site** | React 19 · Vite 8 · Tailwind 4 (`frontend/`) · six routed pages · light / dark / system theme |
 | **Output contract** | Pydantic v2 JSON verdicts: `ALLOWED` / `INPUT_BLOCKED` / `OUTPUT_ALTERED`; rails failures are explicit `502`/`503` with an audited `ERROR` verdict |
-| **Tests** | 545 pytest cases, no network, API key or database required |
+| **Tests** | 558 pytest cases, no network, API key or database required |
 
 ---
 
@@ -182,6 +182,8 @@ Measured in-process on a Windows 11 laptop with Python 3.12.10 and nemoguardrail
 - **Allowed traffic pays roughly 125 ms of rail overhead.** A hosted model's round-trip adds on top of this. Every `/guard/chat` response includes `latency_ms`, so you can measure on your own hardware.
 
 **ReDoS.** Model replies have no length cap, so every regex on the response path must run in linear time. The original email pattern blocked the event loop for about 12.4 s on a 100k-character adversarial reply. A look-behind now lets a match start only at the beginning of a run: the same input takes about 6 ms. 21 tests run adversarial inputs up to 100k characters against every masking rule, every Colang detector and the classifier, each with a 250 ms budget.
+
+**Expression injection.** Colang splices each prompt into a quoted string and evaluates it. nemoguardrails 0.24.1 and 0.25.0 escape quotes incompletely, so a prompt with two adjacent quotes failed with a 502, and a crafted one could run a Colang expression in the library's restricted evaluator. `backend/colang_escape.py` replaces that escape function, and tests check that such text comes back unchanged. Remove it once the pinned version includes the upstream fix ([#2670](https://github.com/NVIDIA-NeMo/Guardrails/pull/2670)).
 
 ---
 
@@ -398,7 +400,7 @@ These match [`.env.example`](../.env.example).
 ## 9. Testing and CI
 
 ```bash
-pytest -v                       # 545 tests, ~30 s (what CI runs)
+pytest -v                       # 558 tests, ~30 s (what CI runs)
 pytest tests/test_api.py -v     # gateway only
 python test_rails.py            # human-readable rail report with per-case latency
 cd frontend && npm run lint && npm run build
@@ -463,6 +465,7 @@ NeMo-Shield/
 │   ├── routes.py        # endpoints, fast path, rate limiter, client-IP resolution, verdict mapping
 │   ├── rail_trace.py    # per-request RailTrace in a ContextVar
 │   ├── security.py      # canonicalize_text, verify_admin_key
+│   ├── colang_escape.py # keeps user text inside the strings Colang evaluates
 │   ├── models.py        # Pydantic v2 schemas, RailPath and RequestFlag enums
 │   └── database.py      # motor audit store + in-memory fallback, $facet telemetry
 ├── config/
@@ -477,7 +480,7 @@ NeMo-Shield/
 │       ├── components/              # Playground, Telemetry, AuditLedger, PolicyHub, OutputMeaning, ...
 │       ├── lib/                     # router, plain-English explainers, flags, latency scale
 │       └── services/api.js          # API client and admin-key handling
-├── tests/test_api.py    # 545 pytest cases
+├── tests/test_api.py    # 558 pytest cases
 ├── test_rails.py        # end-to-end Colang rail report
 ├── mock_llm.py          # deterministic offline LLM
 ├── docs/

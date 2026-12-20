@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/Yuvi-007/NeMo-Shield/actions/workflows/ci.yml"><img src="https://github.com/Yuvi-007/NeMo-Shield/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/pytest-545%20passing-2ea44f" alt="545 tests passing">
+  <img src="https://img.shields.io/badge/pytest-558%20passing-2ea44f" alt="558 tests passing">
   <img src="https://img.shields.io/badge/NeMo%20Guardrails-0.24.1%20%C2%B7%20Colang%202.x-76B900" alt="NeMo Guardrails 0.24.1, Colang 2.x">
   <img src="https://img.shields.io/badge/FastAPI-0.162-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
@@ -128,7 +128,7 @@ Known gaps and the roadmap are in the [threat model](docs/TECHNICAL.md#11-residu
 
 ## Testing and CI
 
-**545 pytest cases** run with no network, key or database: injection and obfuscation blocking, PII masking, ReDoS budgets, auth and rate limits, and contract checks that keep this README and the site in sync with the backend. CI runs three jobs on every pull request: `test` (pytest), `frontend` (lint and build) and `audit` (`pip-audit` on pinned dependencies).
+**558 pytest cases** run with no network, key or database: injection and obfuscation blocking, PII masking, ReDoS budgets, auth and rate limits, and contract checks that keep this README and the site in sync with the backend. CI runs three jobs on every pull request: `test` (pytest), `frontend` (lint and build) and `audit` (`pip-audit` on pinned dependencies).
 
 ```bash
 pytest -q

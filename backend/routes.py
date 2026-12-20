@@ -8,11 +8,10 @@ import os
 import sys
 import time
 import unicodedata
-from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
@@ -22,6 +21,8 @@ from starlette.background import BackgroundTask
 from nemoguardrails.types import ChatMessage, Role
 
 from backend.database import audit_store
+from backend import rate_limit
+from backend.rate_limit import RateLimit, SlidingWindowRateLimiter  # noqa: F401  (re-exported for tests)
 from backend.rail_trace import INPUT_BLOCKED, OUTPUT_MASKED, start_trace
 from backend.security import canonicalize_text, hash_client_ip, uncovered_language, verify_admin_key
 from backend.models import (
@@ -97,64 +98,7 @@ RATE_LIMIT_WINDOW_SECONDS = 60.0
 RATE_LIMIT_DETAIL = f"Rate limit exceeded: max {RATE_LIMIT_MAX_REQUESTS} requests/min"
 
 
-class SlidingWindowRateLimiter:
-    """In-memory, per-IP sliding-window limiter (single process only)."""
-
-    def __init__(
-        self, max_requests: int, window_seconds: float, clock: Callable[[], float] = time.monotonic
-    ) -> None:
-        self.max_requests = max_requests
-        self.window_seconds = window_seconds
-        self._clock = clock
-        self._hits: Dict[str, Deque[float]] = defaultdict(deque)
-        self._last_sweep = clock()
-
-    def _sweep(self, now: float) -> None:
-        """Drop keys with no hits inside the window, at most once per window."""
-        if now - self._last_sweep < self.window_seconds:
-            return
-        self._last_sweep = now
-        idle = [k for k, hits in self._hits.items() if not hits or now - hits[-1] >= self.window_seconds]
-        for key in idle:
-            del self._hits[key]
-
-    def tracked_keys(self) -> int:
-        return len(self._hits)
-
-    def _live_hits(self, key: str, now: float) -> Deque[float]:
-        self._sweep(now)
-        hits = self._hits[key]
-        while hits and now - hits[0] >= self.window_seconds:
-            hits.popleft()
-        return hits
-
-    def allow(self, key: str) -> bool:
-        """Count a hit and return True, or return False if the budget is spent."""
-        now = self._clock()
-        hits = self._live_hits(key, now)
-        if len(hits) >= self.max_requests:
-            return False
-        hits.append(now)
-        return True
-
-    def exhausted(self, key: str) -> bool:
-        """True if the key's budget is spent. Does not count a hit."""
-        now = self._clock()
-        if key not in self._hits:
-            return False
-        return len(self._live_hits(key, now)) >= self.max_requests
-
-    def record(self, key: str) -> None:
-        """Count a hit unconditionally (used to tally failures)."""
-        now = self._clock()
-        self._live_hits(key, now).append(now)
-
-    def reset(self) -> None:
-        self._hits.clear()
-        self._last_sweep = self._clock()
-
-
-rate_limiter = SlidingWindowRateLimiter(RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_WINDOW_SECONDS)
+rate_limiter = RateLimit("requests", RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_WINDOW_SECONDS)
 
 
 def behind_trusted_proxy() -> bool:
@@ -189,7 +133,7 @@ def get_client_ip(request: Request) -> str:
 
 async def enforce_rate_limit(request: Request) -> None:
     client_ip = get_client_ip(request)
-    if not rate_limiter.allow(client_ip):
+    if not await rate_limiter.allow(client_ip):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=RATE_LIMIT_DETAIL)
 
 
@@ -199,7 +143,7 @@ async def enforce_rate_limit(request: Request) -> None:
 ADMIN_AUTH_MAX_FAILURES = 5
 ADMIN_AUTH_WINDOW_SECONDS = 900.0
 ADMIN_LOCKOUT_DETAIL = "Too many failed admin authentication attempts; try again later"
-admin_auth_failures = SlidingWindowRateLimiter(ADMIN_AUTH_MAX_FAILURES, ADMIN_AUTH_WINDOW_SECONDS)
+admin_auth_failures = RateLimit("admin-failures", ADMIN_AUTH_MAX_FAILURES, ADMIN_AUTH_WINDOW_SECONDS)
 
 
 async def require_admin(request: Request, x_admin_key: Optional[str] = Header(None)) -> None:
@@ -209,13 +153,13 @@ async def require_admin(request: Request, x_admin_key: Optional[str] = Header(No
     not counted. Successful requests never count.
     """
     client_ip = get_client_ip(request)
-    if admin_auth_failures.exhausted(client_ip):
+    if await admin_auth_failures.exhausted(client_ip):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=ADMIN_LOCKOUT_DETAIL)
     try:
         verify_admin_key(x_admin_key)
     except HTTPException as exc:
         if exc.status_code == status.HTTP_401_UNAUTHORIZED:
-            admin_auth_failures.record(client_ip)
+            await admin_auth_failures.record(client_ip)
         raise
 
 _rails: Optional[LLMRails] = None
@@ -456,6 +400,7 @@ async def health() -> Any:
         "rails_active": ready,
         "llm": "mock" if use_mock_llm() else (_rails.config.models[0].engine if _rails else "unknown"),
         "audit_store": audit_store.backend,
+        "rate_limit": rate_limit.backend(),
     }
     return body if ready else JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=body)
 

@@ -11,6 +11,9 @@ import pytest
 os.environ["NEMO_SHIELD_FORCE_MOCK"] = "1"
 # Use the in-memory audit store so tests never depend on a live MongoDB.
 os.environ["NEMO_SHIELD_FORCE_MEMORY_DB"] = "1"
+# Per-process rate limits, so each test's fresh budget is not shared through a
+# Redis named in a local .env. tests/test_rate_limit.py covers Redis itself.
+os.environ["REDIS_URL"] = ""
 # A non-default admin key: the old public default must never be accepted.
 TEST_ADMIN_KEY = "test-admin-key-3f9c1a7e5b"
 os.environ["ADMIN_API_KEY"] = TEST_ADMIN_KEY
@@ -46,6 +49,7 @@ def test_health_returns_200(client):
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "healthy" and body["service"] == "NeMo-Shield" and body["rails_active"] is True
+    assert body["rate_limit"] == "memory"
 
 
 def test_chat_benign_prompt_is_allowed(client):
@@ -2685,7 +2689,14 @@ CI_WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" /
 
 @pytest.mark.parametrize(
     "step",
-    ["python -m pytest", "npm ci", "npm run lint", "npm run build", "pip-audit -r requirements.txt"],
+    [
+        "python -m pytest",
+        "NEMO_SHIELD_TEST_REDIS_URL",
+        "npm ci",
+        "npm run lint",
+        "npm run build",
+        "pip-audit -r requirements.txt",
+    ],
 )
 def test_ci_runs_every_required_check(step):
     assert step in CI_WORKFLOW.read_text(encoding="utf-8")

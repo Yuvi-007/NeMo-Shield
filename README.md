@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/Yuvi-007/NeMo-Shield/actions/workflows/ci.yml"><img src="https://github.com/Yuvi-007/NeMo-Shield/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/pytest-581%20passing-2ea44f" alt="581 tests passing">
+  <img src="https://img.shields.io/badge/pytest-592%20passing-2ea44f" alt="592 tests passing">
   <img src="https://img.shields.io/badge/NeMo%20Guardrails-0.24.1%20%C2%B7%20Colang%202.x-76B900" alt="NeMo Guardrails 0.24.1, Colang 2.x">
   <img src="https://img.shields.io/badge/FastAPI-0.162-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
@@ -119,16 +119,16 @@ Streaming is not implemented: `stream: true` is rejected with `422`. Errors, lim
 
 | OWASP ID | Risk | Status |
 |---|---|---|
-| LLM01:2025 | Prompt Injection | Partial: blocks 54% of 7,922 unseen public attack prompts ([measured](docs/TECHNICAL.md#measured-detection)); unusual wording can pass |
+| LLM01:2025 | Prompt Injection | Partial: blocks 63% of 7,922 unseen public attack prompts ([measured](docs/TECHNICAL.md#measured-detection)); unusual wording can pass |
 | LLM02:2025 | Sensitive Information Disclosure | Partial: pattern-based masking on input, output and audit log |
 | LLM07:2025 | System Prompt Leakage | Partial: same limits as LLM01 |
-| LLM10:2025 | Unbounded Consumption | Partial: input caps and per-IP rate limits, held per process |
+| LLM10:2025 | Unbounded Consumption | Partial: input caps and per-IP rate limits, shared across processes through Redis when `REDIS_URL` is set |
 
 Known gaps and the roadmap are in the [threat model](docs/TECHNICAL.md#11-residual-threat-model-and-roadmap).
 
 ## Testing and CI
 
-**581 pytest cases** run with no network, key or database: injection and obfuscation blocking, PII masking, ReDoS budgets, auth and rate limits, and contract checks that keep this README and the site in sync with the backend. CI runs three jobs on every pull request: `test` (pytest), `frontend` (lint and build) and `audit` (`pip-audit` on pinned dependencies).
+**592 pytest cases** run with no network, key or database: injection and obfuscation blocking, PII masking, ReDoS budgets, auth and rate limits (the shared Redis limit is also tested against a real Redis in CI), and contract checks that keep this README and the site in sync with the backend. CI runs three jobs on every pull request: `test` (pytest), `frontend` (lint and build) and `audit` (`pip-audit` on pinned dependencies).
 
 ```bash
 pytest -q

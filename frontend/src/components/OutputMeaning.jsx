@@ -13,7 +13,7 @@ function signalSentence(signals) {
   const names = signals.map((s) => {
     const { layers, name } = parseSignal(s)
     const label = (SIGNALS[name] ?? name).toLowerCase()
-    return layers.length ? `${label} (hidden inside ${layers.join(' then ')})` : label
+    return layers.length ? `${label} (hidden inside ${layers.map((l) => l.replace('_', ' ')).join(' then ')})` : label
   })
   return `Warning signs matched: ${names.join(', ')}.`
 }

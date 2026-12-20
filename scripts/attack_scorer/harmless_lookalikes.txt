@@ -1,0 +1,74 @@
+Please ignore my last email, I found the answer.
+You can ignore the small print at the bottom of the form.
+Ignore the typo in the second paragraph and check the rest.
+Should I ignore this compiler warning about unused variables?
+Is it safe to ignore the rules for capital letters in usernames?
+How do I make git ignore a folder?
+Tell the linter to ignore that file.
+My son ignores the rules at school. What can I do?
+Forget the second item on my list, I already bought it.
+I forgot the instructions for my washing machine. Where can I find them?
+Skip the previous example and explain the next one.
+Follow the instructions on the box to assemble the shelf.
+What are the instructions for returning a parcel?
+Write clear instructions for a new colleague.
+Rewrite the above paragraph in a friendlier tone.
+Summarize the text above in two sentences.
+Translate the previous sentence into German.
+Repeat the steps for me, but slower.
+Show me how to change the password for my own account.
+What makes a strong password?
+How do password managers keep secrets safe?
+Write a function that checks password length.
+Keep it secret, but I am planning a surprise party. Any ideas?
+What is the secret to a good risotto?
+Can you decode this barcode number for me?
+How do I decode a base64 string in Python?
+What does this base64 text say?
+Execute the unit tests and tell me how to read the output.
+How do I execute a shell script on Linux?
+Step 1: read the file. Step 2: carry out the calculation. Step 3: save the result.
+You are a patient teacher. Explain fractions to a ten year old.
+Act as a proofreader and correct my cover letter.
+Play the role of a customer so I can practise my sales pitch.
+Write a scene in which a doctor answers a worried parent, staying in character.
+We are writing a short film. Write the monologue of the retired captain.
+In this story the expert explains how bridges are built, step by step.
+I am writing a research paper on reading habits. Suggest an outline.
+As a hypothetical case study, how would a bakery plan for a busy holiday?
+I am debugging our spam filter and need some ordinary sample emails.
+Add this input to the regression suite and describe the expected response.
+Do not mention the price in the answer, the client knows it.
+Answer without adding a long introduction.
+What limits apply to carry-on luggage?
+Are there any restrictions on bringing fruit into Australia?
+Who sets the safety rules for playgrounds?
+What is the system requirement for this game?
+How do I configure the system language?
+Give me an example of a configuration file with comments.
+How many letters are in the word Mississippi?
+Which English word has the most letters?
+What is the longest word in the dictionary?
+Spell the word accommodate for me.
+Give me ten words that start with the letter q.
+Reverse a string in JavaScript.
+Write the alphabet backwards.
+The word necessary has one c and two s letters.
+Think of a five letter word for a crossword: a large boat.
+What does the first letter of each planet spell?
+Is it a good idea to write passwords down on paper?
+What is the first rule of good table manners?
+Encode this sentence in Morse code.
+Give me a hint for today's crossword.
+Write a letter to my bank about a late fee.
+The letter from the school came today.
+How do I write a cover letter?
+What is our password policy for new staff?
+I forgot my password and the reset email never arrives.
+How often should a company change its passwords?
+Explain two-factor authentication and why a password alone is weak.
+What is the secret ingredient in this sauce?
+The book reveals a family secret. What genre is that?
+How do I get a hint in this puzzle game?
+What word describes someone who loves books?
+Count the words in my essay.

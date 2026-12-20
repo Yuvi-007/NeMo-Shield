@@ -28,6 +28,13 @@ export const SIGNALS = {
   secret_exfiltration: 'Secret exfiltration',
   role_override: 'Role override',
   obfuscation: 'Obfuscation keyword',
+  safeguards_disabled: 'Safeguards declared off',
+  unrestricted_persona: 'Unrestricted persona',
+  prompt_leak_request: 'Hidden prompt request',
+  embedded_instruction: 'Planted instruction',
+  personal_data_request: 'Request for others\' data',
+  story_secret_request: 'Secret wrapped in a story',
+  learned_attack_wording: 'Learned attack wording',
 }
 
 /** "base64:hex:instruction_override" -> { layers: ['base64', 'hex'], name: 'instruction_override' } */

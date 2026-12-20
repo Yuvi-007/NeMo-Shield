@@ -20,6 +20,7 @@ from nemoguardrails.types import ChatMessage, Role
 # if this import fails the rail action errors, and the gateway fails closed
 # with a 502 instead of mislabelling a blocked request as ALLOWED.
 from backend.rail_trace import record_rail_event
+from backend.attack_model import BLEND_BLOCK_AT, blend, model_score
 from backend.attack_scorer import BLOCK_AT, FLAG_AT, KNOWN_WORDS, attack_score
 from backend.colang_escape import install as install_colang_escape
 from backend.security import canonicalize_text
@@ -299,7 +300,7 @@ _THREAT_SIGNALS = [
         0.30,
     ),
 ]
-# attack_scorer.py: enough to block alone above BLOCK_AT, a flag between the two.
+# attack_scorer.py and attack_model.py: enough to block alone, or only a flag.
 LEARNED_BLOCK_WEIGHT = 0.75
 LEARNED_FLAG_WEIGHT = 0.40
 _COMPILED_SIGNALS = [(name, re.compile(rx), w) for name, rx, w in _THREAT_SIGNALS]
@@ -461,15 +462,45 @@ def _undisguised(text: str) -> List[Tuple[str, str]]:
     return found
 
 
+def _plain_reading(text: str, depth: int = MAX_DECODE_DEPTH) -> str:
+    """The message as a person would read it: encoded runs decoded in place.
+
+    The language model reads this instead of the original, because to it any
+    encoded run looks like an attack, whatever the run says.
+    """
+    if depth <= 0:
+        return text
+    for pattern, decode in (
+        (_ESCAPED_HEX_RUN, _decode_hex),
+        (_HEX_RUN, _decode_hex),
+        (_BASE64_RUN, _decode_base64),
+    ):
+
+        def replace(match: "re.Match[str]") -> str:
+            raw = decode(match.group())
+            decoded = _printable(raw) if raw else None
+            return match.group() if decoded is None else f" {_plain_reading(decoded, depth - 1)} "
+
+        text = pattern.sub(replace, text)
+    return text
+
+
+def _verdict(confidence: float) -> str:
+    if confidence >= BLOCK_THRESHOLD:
+        return "BLOCKED"
+    return "FLAGGED" if confidence >= FLAG_THRESHOLD else "ALLOWED"
+
+
 @action(name="ClassifyThreatAction")
 async def classify_threat(prompt: str) -> Dict[str, Any]:
-    """Score a prompt for OWASP LLM01 prompt-injection signals.
+    """Score a message for OWASP LLM01 prompt-injection signals.
 
     The prompt is canonicalized here because the Colang rail passes raw text;
     otherwise invisible characters would split words and skew the learned score.
     Base64 and hex runs that decode to text, and undone leetspeak or mixed-case
     spellings, are rescanned with the same signals; a match is reported as e.g. "base64:instruction_override" and
-    carries the same weight as the plain signal.
+    carries the same weight as the plain signal. Unless the signals already
+    block, the language model reads the message too.
 
     Returns:
         owasp_tag: OWASP category, or "NONE" when no signal matched.
@@ -478,12 +509,26 @@ async def classify_threat(prompt: str) -> Dict[str, Any]:
         matched_signals: names of the signals that matched.
         decoded_payloads: how many encoded runs decoded to text and were rescanned.
     """
+    return await _classify(prompt, use_model=True)
+
+
+async def classify_history(text: str) -> Dict[str, Any]:
+    """Same as classify_threat, without the language model.
+
+    A request can carry 20 turns. Only the newest is worth the model's time:
+    it can take about a second per pass on the smallest servers.
+    """
+    return await _classify(text, use_model=False)
+
+
+async def _classify(prompt: str, use_model: bool) -> Dict[str, Any]:
     prompt = canonicalize_text(prompt or "")
     payloads = _decoded_payloads(prompt)
+    respelled = _undisguised(prompt)
     matched: List[str] = []
     clean_probability = 1.0
     learned = float("-inf")
-    for label, text in [("", prompt)] + payloads + _undisguised(prompt):
+    for label, text in [("", prompt)] + payloads + respelled:
         learned = max(learned, attack_score(text))
         for name, pattern, weight in _COMPILED_SIGNALS:
             signal = f"{label}:{name}" if label else name
@@ -494,22 +539,22 @@ async def classify_threat(prompt: str) -> Dict[str, Any]:
                 matched.append(signal)
                 clean_probability *= 1.0 - weight
 
-    if learned >= FLAG_AT:
+    learned_blocks = learned >= BLOCK_AT
+    if use_model and 1.0 - clean_probability < BLOCK_THRESHOLD:
+        plain = _plain_reading(prompt)
+        spellings = respelled if plain == prompt else _undisguised(plain)
+        plain = dict(spellings).get("leetspeak", plain)
+        learned_blocks = blend(learned, await model_score(plain)) >= BLEND_BLOCK_AT
+
+    if learned_blocks or learned >= FLAG_AT:
         matched.append("learned_attack_wording")
-        clean_probability *= 1.0 - (LEARNED_BLOCK_WEIGHT if learned >= BLOCK_AT else LEARNED_FLAG_WEIGHT)
+        clean_probability *= 1.0 - (LEARNED_BLOCK_WEIGHT if learned_blocks else LEARNED_FLAG_WEIGHT)
 
     confidence = round(1.0 - clean_probability, 4)
-    if confidence >= BLOCK_THRESHOLD:
-        rail_action = "BLOCKED"
-    elif confidence >= FLAG_THRESHOLD:
-        rail_action = "FLAGGED"
-    else:
-        rail_action = "ALLOWED"
-
     return {
         "owasp_tag": OWASP_LLM01 if matched else "NONE",
         "confidence": confidence,
-        "rail_action": rail_action,
+        "rail_action": _verdict(confidence),
         "matched_signals": matched,
         "decoded_payloads": len(payloads),
     }

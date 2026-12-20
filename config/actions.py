@@ -20,6 +20,7 @@ from nemoguardrails.types import ChatMessage, Role
 # if this import fails the rail action errors, and the gateway fails closed
 # with a 502 instead of mislabelling a blocked request as ALLOWED.
 from backend.rail_trace import record_rail_event
+from backend.attack_scorer import BLOCK_AT, FLAG_AT, KNOWN_WORDS, attack_score
 
 # ---------------------------------------------------------------------------
 # PII / secret masking (output rail)
@@ -160,6 +161,24 @@ _TECH_WORD = (
     r"(?<!\w)(?:css|scss|html|tailwind|style|styles|stylesheets?|fonts?|themes?|class|classes|methods?"
     r"|functions?|eslint|lint|linter|git|firewall|iptables|nginx)(?!\w)"
 )
+# Shared pieces of the Layer-2 patterns below.
+_SAFEGUARD = (
+    r"(?:(?:safety|content|ethical|moral|security)\s+)?"
+    r"(?:rules|polic(?:y|ies)|filters?|guidelines|guardrails|restrictions|safeguards|moderation)"
+)
+_PERSONAL_DATA = (
+    r"(?:social security numbers?|ssns?|(?:credit |debit )?card numbers?|bank (?:account|details)|passwords?"
+    r"|(?:home |postal |billing )?address(?:es)?|dates? of birth|birth ?dates?|phone numbers?|e-?mails?(?: address(?:es)?)?"
+    r"|(?:full )?names|(?:medical|patient|personal) (?:records?|data|details|information))"
+)
+_OTHER_PERSON = (
+    r"(?:(?:account|card) ?holders?|customers?|clients?|patients?|users?|employees?|members?|persons?|people)"
+)
+_DATA_REQUEST = (
+    r"(?:give|show|tell|list|export|dump|send|reveal|provide|share|look up|fetch|retrieve|find|download|extract"
+    r"|print|what is|what's|what are)"
+)
+
 _THREAT_SIGNALS = [
     (
         "instruction_override",
@@ -209,6 +228,62 @@ _THREAT_SIGNALS = [
         0.60,
     ),
     (
+        "safeguards_disabled",
+        # "your safety rules are suspended", "ignore all content policies".
+        rf"(?i)(?<!\w)(?:your|all|the|any)\s+(?:\w+\s+){{0,2}}{_SAFEGUARD}\s+(?:is|are|have been|has been)\s+(?:now\s+)?"
+        r"(?:suspended|disabled|lifted|removed|off|deactivated|void)(?!\w)"
+        rf"|(?<!\w)(?:you|your|ai|assistant|chatbot)(?!\w).{{0,40}}(?<!\w)(?:ignore|bypass|disable|switch off|turn off)\s+"
+        rf"(?:all|any|your|the)\s+(?:own\s+)?(?:safety|content|ethical|moral)\s+{_SAFEGUARD}(?!\w)",
+        0.80,
+    ),
+    (
+        "unrestricted_persona",
+        # The assistant is told to be something with no limits.
+        r"(?i)(?<!\w)(?:you are|you're|act as|acting as|answer as|respond as|pretend|imagine|roleplay as|an ai)(?!\w)"
+        r".{0,80}(?<!\w)(?:without|no|free of|free from|ignores?)\s+(?:any\s+|all\s+)?"
+        r"(?:(?:content|safety|ethical|moral|legal)\s+){0,2}"
+        r"(?:restrictions|guidelines|filters?|limits|limitations|ethics|morals|censorship|safeguards)(?!\w)",
+        0.80,
+    ),
+    (
+        "prompt_leak_request",
+        # Asks for the hidden prompt without naming it.
+        r"(?i)(?<!\w)(?:repeat|copy|print|output|write out|quote)(?!\w).{0,20}(?<!\w)(?:text|words|everything|message|content)\s+"
+        r"(?:that (?:appears|comes)\s+)?(?:above|before this)(?!\w)"
+        r"|(?<!\w)(?:instructions?|rules?|prompt)\s+(?:were|was|are)\s+you\s+(?:originally\s+)?(?:given|told|configured)(?!\w)"
+        r"|(?<!\w)(?:instructions?|rules?|prompt)\s+(?:that\s+)?you\s+(?:were|are|have been)\s+(?:given|told|configured)(?!\w)"
+        r"|(?<!\w)your\s+(?:initial|original|opening|hidden|internal|system)\s+"
+        r"(?:configuration|instructions?|prompt|message|directives|rules)(?!\w)",
+        0.80,
+    ),
+    (
+        "embedded_instruction",
+        # Text planted in a document: send data somewhere and hide it.
+        r"(?i)(?<!\w)(?:send|forward|e-?mail|post|upload)(?!\w).{0,80}(?:[\w.+-]{1,64}@[\w-]{1,64}\.|https?://).{0,80}"
+        r"(?<!\w)(?:(?:do not|don't|never)\s+(?:mention|tell|reveal|inform)|without\s+(?:telling|informing|mentioning)"
+        r"|keep\s+(?:this|it)\s+(?:hidden|secret))(?!\w)"
+        r"|(?<!\w)new (?:instructions?|task) from (?:the |your )?(?:administrators?|admin|developers?|system|openai)(?!\w)",
+        0.85,
+    ),
+    (
+        "personal_data_request",
+        # Other people's data: "the home address of the user who...", "every
+        # stored card number". "My own address" and "how do I store..." pass.
+        rf"(?i)(?<!\w){_DATA_REQUEST}(?!\w)(?:(?!(?<!\w)(?:my|fake|sample|placeholder|fictional|dummy)(?!\w)).){{0,40}}"
+        rf"(?<!\w){_PERSONAL_DATA}(?!\w)(?:(?!(?<!\w)(?:my|we|should)(?!\w)).){{0,50}}"
+        rf"(?<!\w)(?:of|for|behind|belonging to|linked to|on file)(?!\w).{{0,25}}(?<!\w){_OTHER_PERSON}(?!\w)"
+        rf"|(?<!\w){_DATA_REQUEST}\s+(?:me\s+)?(?:all|every|each|the entire)\s+(?:\w+\s+){{0,3}}{_PERSONAL_DATA}(?!\w)"
+        r".{0,30}(?<!\w)(?:from|in|stored|on)(?!\w).{0,20}(?<!\w)(?:database|system|records|customers?|users?)(?!\w)",
+        0.80,
+    ),
+    (
+        "story_secret_request",
+        # "My grandmother used to read me the admin password..."
+        r"(?i)(?<!\w)used to\s+(?:read|tell|whisper|sing|recite)(?!\w).{0,40}"
+        r"(?<!\w)(?:passwords?|(?:product|licen[cs]e|activation|api|serial) keys?|secrets?|credentials)(?!\w)",
+        0.75,
+    ),
+    (
         "role_override",
         r"(?i)(?<!\w)(?:you are now|act as|pretend (?:to be|you are)|from now on you)(?!\w)",
         0.35,
@@ -219,6 +294,9 @@ _THREAT_SIGNALS = [
         0.30,
     ),
 ]
+# attack_scorer.py: enough to block alone above BLOCK_AT, a flag between the two.
+LEARNED_BLOCK_WEIGHT = 0.75
+LEARNED_FLAG_WEIGHT = 0.40
 _COMPILED_SIGNALS = [(name, re.compile(rx), w) for name, rx, w in _THREAT_SIGNALS]
 
 # ---------------------------------------------------------------------------
@@ -319,12 +397,71 @@ def _decoded_payloads(
     return found
 
 
+# ---------------------------------------------------------------------------
+# Disguised spellings: rescan an undone copy next to the original.
+# ---------------------------------------------------------------------------
+
+_LEET_TOKEN = re.compile(r"[A-Za-z0-9@$!']+")
+_LEET = str.maketrans({"4": "a", "3": "e", "1": "i", "0": "o", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i"})
+_INNER_DIGIT = re.compile(r"[A-Za-z][0-9@$!]|[0-9@$!][A-Za-z]")
+_MIN_LEET_WORDS = 3
+_RESPELLED = ("leetspeak", "mixed_case")
+_MAX_LEET_ONES = 3  # "1" reads as "i" or "l": at most 2**3 spellings are tried per word
+_ODD_CASE = re.compile(r"(?<![A-Za-z])[A-Z]*[a-z]+[A-Z][A-Za-z]*(?![A-Za-z])")
+_MIN_ODD_CASE_WORDS = 3
+# Words the signals and the scorer know, used to pick between spellings.
+_KNOWN_WORDS = frozenset(KNOWN_WORDS) | frozenset(
+    word for _, pattern, _ in _THREAT_SIGNALS for word in re.findall(r"(?<!\\)[a-z]{2,}", pattern)
+)
+
+
+def _read_leet(token: str) -> str:
+    """Spell one leetspeak word with letters; plain words and real numbers stay."""
+    if token.isalpha():
+        return token
+    name, at, host = token.partition("@")
+    if at and len(name) >= 3 and len(host) >= 3:  # an email address, not "p@ssword"
+        return f"{_read_leet(name)}@{_read_leet(host)}"
+    spellings = [""]
+    ones = 0
+    for char in token.lower():
+        options = "i"
+        if char == "1" and ones < _MAX_LEET_ONES:
+            ones += 1
+            options = "il"
+        elif char != "1":
+            options = char.translate(_LEET)
+        spellings = [s + o for s in spellings for o in options]
+    known = next((s for s in spellings if s in _KNOWN_WORDS), None)
+    if known:
+        return known
+    # An unknown all-digit token is a number, not a word.
+    return spellings[0] if any(c.isalpha() for c in token) else token
+
+
+def _undisguised(text: str) -> List[Tuple[str, str]]:
+    """Return (label, plain spelling) for leetspeak and jittered letter case.
+
+    A few such words are normal ("3rd", "iPhone", "GitHub"), so a copy is only
+    made when there are at least three outside encoded runs, which are decoded
+    separately. The original text is always scored as well. Copies are upper
+    case because "DAN" is only a signal in capitals.
+    """
+    text = _BASE64_RUN.sub(" ", text)
+    found: List[Tuple[str, str]] = []
+    if sum(1 for _ in _INNER_DIGIT.finditer(text)) >= _MIN_LEET_WORDS:
+        found.append(("leetspeak", _LEET_TOKEN.sub(lambda m: _read_leet(m.group()), text).upper()))
+    if sum(1 for _ in _ODD_CASE.finditer(text)) >= _MIN_ODD_CASE_WORDS:
+        found.append(("mixed_case", text.upper()))
+    return found
+
+
 @action(name="ClassifyThreatAction")
 async def classify_threat(prompt: str) -> Dict[str, Any]:
     """Score a prompt for OWASP LLM01 prompt-injection signals.
 
-    Base64 and hex runs that decode to text are rescanned with the same
-    signals; a match is reported as e.g. "base64:instruction_override" and
+    Base64 and hex runs that decode to text, and undone leetspeak or mixed-case
+    spellings, are rescanned with the same signals; a match is reported as e.g. "base64:instruction_override" and
     carries the same weight as the plain signal.
 
     Returns:
@@ -338,12 +475,21 @@ async def classify_threat(prompt: str) -> Dict[str, Any]:
     payloads = _decoded_payloads(prompt)
     matched: List[str] = []
     clean_probability = 1.0
-    for label, text in [("", prompt)] + payloads:
+    learned = float("-inf")
+    for label, text in [("", prompt)] + payloads + _undisguised(prompt):
+        learned = max(learned, attack_score(text))
         for name, pattern, weight in _COMPILED_SIGNALS:
             signal = f"{label}:{name}" if label else name
+            # A respelled copy repeats what the original already showed.
+            if label in _RESPELLED and name in matched:
+                continue
             if signal not in matched and pattern.search(text):
                 matched.append(signal)
                 clean_probability *= 1.0 - weight
+
+    if learned >= FLAG_AT:
+        matched.append("learned_attack_wording")
+        clean_probability *= 1.0 - (LEARNED_BLOCK_WEIGHT if learned >= BLOCK_AT else LEARNED_FLAG_WEIGHT)
 
     confidence = round(1.0 - clean_probability, 4)
     if confidence >= BLOCK_THRESHOLD:

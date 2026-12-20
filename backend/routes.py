@@ -270,7 +270,8 @@ async def _scan_conversation(turns: Sequence[ChatTurn]) -> Dict[str, Any]:
     if latest["rail_action"] == "BLOCKED" or len(turns) == 1:
         return latest
     texts = [" ".join(turn.content for turn in turns if turn.role == "user")]
-    texts += [turn.content for turn in turns[:-1] if turn.role == "assistant"]
+    # Our own refusal names the attack it stopped, so it is not scored as one.
+    texts += [t.content for t in turns[:-1] if t.role == "assistant" and t.content.strip() != BLOCK_MESSAGE]
     worst = latest
     decoded = latest.get("decoded_payloads", 0)
     for text in texts:

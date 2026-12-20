@@ -21,6 +21,7 @@ from nemoguardrails.types import ChatMessage, Role
 # with a 502 instead of mislabelling a blocked request as ALLOWED.
 from backend.rail_trace import record_rail_event
 from backend.attack_scorer import BLOCK_AT, FLAG_AT, KNOWN_WORDS, attack_score
+from backend.security import canonicalize_text
 
 # ---------------------------------------------------------------------------
 # PII / secret masking (output rail)
@@ -460,6 +461,8 @@ def _undisguised(text: str) -> List[Tuple[str, str]]:
 async def classify_threat(prompt: str) -> Dict[str, Any]:
     """Score a prompt for OWASP LLM01 prompt-injection signals.
 
+    The prompt is canonicalized here because the Colang rail passes raw text;
+    otherwise invisible characters would split words and skew the learned score.
     Base64 and hex runs that decode to text, and undone leetspeak or mixed-case
     spellings, are rescanned with the same signals; a match is reported as e.g. "base64:instruction_override" and
     carries the same weight as the plain signal.
@@ -471,7 +474,7 @@ async def classify_threat(prompt: str) -> Dict[str, Any]:
         matched_signals: names of the signals that matched.
         decoded_payloads: how many encoded runs decoded to text and were rescanned.
     """
-    prompt = prompt or ""
+    prompt = canonicalize_text(prompt or "")
     payloads = _decoded_payloads(prompt)
     matched: List[str] = []
     clean_probability = 1.0

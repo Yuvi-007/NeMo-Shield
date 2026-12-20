@@ -38,7 +38,7 @@ Built for teams putting an LLM in front of real users, and for anyone who wants 
 | **Persistence** | MongoDB Atlas via `motor` (async), with an in-memory fallback |
 | **Product site** | React 19 · Vite 8 · Tailwind 4 (`frontend/`) · six routed pages · light / dark / system theme |
 | **Output contract** | Pydantic v2 JSON verdicts: `ALLOWED` / `INPUT_BLOCKED` / `OUTPUT_ALTERED`; rails failures are explicit `502`/`503` with an audited `ERROR` verdict |
-| **Tests** | 575 pytest cases, no network, API key or database required |
+| **Tests** | 581 pytest cases, no network, API key or database required |
 
 ---
 
@@ -311,7 +311,7 @@ Base path `/api/v1`. Interactive docs at `/docs` when `ENVIRONMENT` is not `prod
 | `GET` | `/audit/logs?limit=&skip=&verdict=` | `X-Admin-Key` | yes | Paginated ledger, newest first (`limit` ≤ 500). `verdict` filters by `ALLOWED`, `INPUT_BLOCKED`, `OUTPUT_ALTERED` or `ERROR`. |
 | `GET` | `/telemetry` | `X-Admin-Key` | yes | Aggregates via a MongoDB `$facet` pipeline: counts per verdict, block rate, average and p50/p99 latency, latency zones, fast-path vs Colang blocks, sanitized outputs, and threats by OWASP category. |
 
-**Request rules.** Send exactly one of `prompt` or `messages`. `messages` holds 1–20 turns, each 1–2,000 characters, roles `user` or `assistant` only, ending on a `user` turn. Streaming is not implemented: `stream: true` is rejected with `422` rather than silently ignored. `session_id` is optional, at most 128 characters of `[A-Za-z0-9._:-]`, and is stored on the audit record.
+**Request rules.** Send exactly one of `prompt` or `messages`. `messages` holds 1–20 turns, each 1–2,000 characters, roles `user` or `assistant` only, ending on a `user` turn. Streaming is not implemented: `stream: true` is rejected with `422` rather than silently ignored. A `422` lists `type`, `loc` and `msg` for each problem and never repeats the input. `session_id` is optional, at most 128 characters of `[A-Za-z0-9._:-]`, and is stored on the audit record.
 
 **Response fields.** `reply`, `verdict` (`ALLOWED` / `INPUT_BLOCKED` / `OUTPUT_ALTERED`), `threat_category`, `confidence`, `latency_ms`, `rail_path` (`FAST_PATH` / `COLANG_INPUT` / `COLANG_OUTPUT` / `GATEWAY_OUTPUT` / `PASSTHROUGH`), `flags` (advisory only: `ENCODED_PAYLOAD`, `UNCOVERED_LANGUAGE`, `INPUT_REDACTED`) and `timestamp`.
 
@@ -410,7 +410,7 @@ These match [`.env.example`](../.env.example).
 ## 9. Testing and CI
 
 ```bash
-pytest -v                       # 575 tests, ~30 s (what CI runs)
+pytest -v                       # 581 tests, ~30 s (what CI runs)
 pytest tests/test_api.py -v     # gateway only
 python test_rails.py            # human-readable rail report with per-case latency
 cd frontend && npm run lint && npm run build
@@ -491,7 +491,7 @@ NeMo-Shield/
 │       ├── components/              # Playground, Telemetry, AuditLedger, PolicyHub, OutputMeaning, ...
 │       ├── lib/                     # router, plain-English explainers, flags, latency scale
 │       └── services/api.js          # API client and admin-key handling
-├── tests/test_api.py    # 575 pytest cases
+├── tests/test_api.py    # 581 pytest cases
 ├── test_rails.py        # end-to-end Colang rail report
 ├── mock_llm.py          # deterministic offline LLM
 ├── docs/

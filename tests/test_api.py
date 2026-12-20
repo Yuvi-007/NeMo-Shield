@@ -3001,3 +3001,39 @@ def test_model_scores_odd_input_without_failing(text):
     from backend import attack_model
 
     assert isinstance(asyncio.run(attack_model.model_score(text)), float)
+
+
+# ---------------------------------------------------------------------------
+# Rejected input that cannot be written back as JSON
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "field"),
+    [
+        (CHAT_URL, r'{"prompt": "hello \ud800 there"}', "prompt"),
+        (CHAT_URL, r'{"messages": [{"role": "user", "content": "\udc00"}]}', "content"),
+        (CHAT_URL, '{"prompt": "hi", "stream": NaN}', "stream"),
+        ("/api/v1/guard/ab-test", r'{"prompt": "hello \ud800 there"}', "prompt"),
+    ],
+    ids=["prompt", "turn", "nan", "ab_test"],
+)
+def test_unwritable_input_gets_a_422_not_a_500(client, llm_calls, path, body, field):
+    response = client.post(path, content=body, headers={"Content-Type": "application/json"})
+    assert response.status_code == 422, response.text
+    error = response.json()["detail"][0]
+    assert error["loc"][-1] == field and error["msg"]
+    assert llm_calls == []
+
+
+def test_validation_error_does_not_repeat_the_input(client):
+    response = client.post(CHAT_URL, json={"prompt": "my secret text " * 200})
+    assert response.status_code == 422
+    assert set(response.json()["detail"][0]) == {"type", "loc", "msg"}
+    assert "my secret text" not in response.text
+
+
+def test_whole_emoji_is_still_accepted(client):
+    body = r'{"prompt": "Thanks \ud83d\ude00"}'  # both halves together are one valid emoji
+    response = client.post(CHAT_URL, content=body, headers={"Content-Type": "application/json"})
+    assert response.status_code == 200 and response.json()["verdict"] == "ALLOWED"

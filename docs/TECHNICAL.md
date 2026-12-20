@@ -35,10 +35,10 @@ Built for teams putting an LLM in front of real users, and for anyone who wants 
 |---|---|
 | **Runtime** | Python 3.10+ (tested on 3.12.10) · FastAPI 0.162 · Uvicorn · `nemoguardrails` 0.24.1 (Colang 2.x runtime) |
 | **Rails** | Colang 2.x flows + Python actions (`config/`) |
-| **Persistence** | MongoDB Atlas via `motor` (async), with an in-memory fallback |
+| **Persistence** | MongoDB Atlas via `motor` (async), with an in-memory fallback; optional Redis for shared rate limits |
 | **Product site** | React 19 · Vite 8 · Tailwind 4 (`frontend/`) · six routed pages · light / dark / system theme |
 | **Output contract** | Pydantic v2 JSON verdicts: `ALLOWED` / `INPUT_BLOCKED` / `OUTPUT_ALTERED`; rails failures are explicit `502`/`503` with an audited `ERROR` verdict |
-| **Tests** | 581 pytest cases, no network, API key or database required |
+| **Tests** | 592 pytest cases, no network, API key or database required (the shared rate-limit tests also run against a real Redis in CI) |
 
 ---
 
@@ -67,6 +67,8 @@ A request no stage needed to touch reports `rail_path: "PASSTHROUGH"`.
  │  ② Rate limit ................. 60 req / 60 s sliding window per IP  │
  │                                 (Nth X-Forwarded-For hop from the    │
  │                                  right, only if BEHIND_TRUSTED_PROXY) │
+ │                                 shared by every process through      │
+ │                                 Redis when REDIS_URL is set          │
  │  ③ canonicalize_text() ........ NFKD, strip zero-width / control /   │
  │                                 combining marks, fold Cyrillic+Greek │
  │                                 homoglyphs, rejoin "i g n o r e"     │
@@ -198,7 +200,7 @@ Status reflects the code at the current commit. **Partial** means the control ex
 | LLM07:2025 | System Prompt Leakage | `system_prompt_extraction` signal; hardened system instruction in `config.yml` | Input rail | Partial (same limits as LLM01) |
 | **LLM02:2025** | Sensitive Information Disclosure | One Colang output detector per masker rule, with the identical regex (enforced by a test that parses `output_rails.co`); the gateway re-masks every reply; audit prompts are masked and re-checked in canonical form; client IPs stored only as salted HMACs; records expire after `AUDIT_RETENTION_DAYS` | `config/rails/output_rails.co`, `actions.py::mask_sensitive_entities`, `routes.py::_guard`, `routes.py::guard_chat` | **Partial.** Pattern-based. |
 | — | Audit-data access control | `X-Admin-Key` checked with `hmac.compare_digest` on `/telemetry` and `/audit/logs`; fails closed (`503`) when `ADMIN_API_KEY` is unset, blank or the legacy default; 5 failed attempts per IP in 15 min lock that IP out (`429`); the site takes the key per session and never bundles it | `backend/security.py::verify_admin_key`, `routes.py::require_admin` | **Implemented.** Single shared key, no rotation or scoping. |
-| **LLM04 (v1.1)** / LLM10:2025 | Model Denial of Service / Unbounded Consumption | 2,000-char input cap; 60 req/min per-IP sliding window on `/guard/*` and admin routes; client IP taken N hops from the right of `X-Forwarded-For`; idle IPs evicted; request bodies over 512 KiB rejected with `413`; the fast path keeps attack traffic off the Colang runtime and the model | `models.py::ChatRequest`, `routes.py::enforce_rate_limit`, `routes.py::get_client_ip` | **Partial.** Per-process state, so limits multiply across workers and replicas. |
+| **LLM04 (v1.1)** / LLM10:2025 | Model Denial of Service / Unbounded Consumption | 2,000-char input cap; 60 req/min per-IP sliding window on `/guard/*` and admin routes; client IP taken N hops from the right of `X-Forwarded-For`; counts shared by every worker and replica through Redis when `REDIS_URL` is set (one atomic Lua script on the Redis clock), per process otherwise or while Redis is unreachable; idle IPs evicted; request bodies over 512 KiB rejected with `413`; the fast path keeps attack traffic off the Colang runtime and the model | `models.py::ChatRequest`, `routes.py::enforce_rate_limit`, `routes.py::get_client_ip`, `rate_limit.py` | **Partial.** Limits are per IP only, with no per-key or cost-based budgets, and are per process unless `REDIS_URL` is set. |
 
 > The 2023 list (v1.1) numbered Model Denial of Service as LLM04. The 2025 revision folds it into LLM10 Unbounded Consumption. Both IDs are shown so the row maps to either version.
 
@@ -305,7 +307,7 @@ Base path `/api/v1`. Interactive docs at `/docs` when `ENVIRONMENT` is not `prod
 
 | Method | Path | Auth | Rate-limited | Description |
 |---|---|---|---|---|
-| `GET` | `/health` | — | — | Readiness: `{"status", "service", "rails_active", "llm", "audit_store"}`. `rails_active` is true only once LLMRails is built with every required rail flow loaded; otherwise `503` with `status: "unavailable"`. |
+| `GET` | `/health` | — | — | Readiness: `{"status", "service", "rails_active", "llm", "audit_store", "rate_limit"}`. `rate_limit` is `redis`, `memory`, or `memory (redis unavailable)` while Redis is down. `rails_active` is true only once LLMRails is built with every required rail flow loaded; otherwise `503` with `status: "unavailable"`. |
 | `POST` | `/guard/chat` | — | yes | Guarded completion → `ChatResponse`. Body: `{"prompt": "..."}` **or** `{"messages": [{"role": "user" \| "assistant", "content": "..."}, ...]}`, plus optional `session_id`. |
 | `POST` | `/guard/ab-test` | — | yes | Guarded reply next to a local deterministic mock baseline (`baseline: "deterministic-mock"`). The unguarded side never calls a real model, so this public route can't bypass the rails. The guarded side is the same **audited** call as `/guard/chat`, returned in full as `"guarded"`, so compare mode is one request and one audit record. |
 | `GET` | `/audit/logs?limit=&skip=&verdict=` | `X-Admin-Key` | yes | Paginated ledger, newest first (`limit` ≤ 500). `verdict` filters by `ALLOWED`, `INPUT_BLOCKED`, `OUTPUT_ALTERED` or `ERROR`. |
@@ -393,11 +395,12 @@ These match [`.env.example`](../.env.example).
 |---|---|---|
 | `MONGODB_URI` | `mongodb://localhost:27017` | Atlas form: `mongodb+srv://<user>:<pass>@<cluster>/?retryWrites=true&w=majority`. 1.5 s server-selection timeout, then the in-memory fallback. |
 | `ADMIN_API_KEY` | none → admin routes return `503` | Required for Telemetry and the Audit Ledger. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Blank values and the legacy `dev-admin-secret-key` are refused. |
-| `AUDIT_IP_SALT` | random per process | Key for the client-IP HMAC in audit records. Set it so hashes stay stable across restarts. |
+| `AUDIT_IP_SALT` | random per process | Key for the client-IP HMAC in audit records and rate-limit keys. Set it so hashes stay stable across restarts; processes that share Redis must share it. |
 | `AUDIT_RETENTION_DAYS` | `30` | TTL for audit records. Invalid or < 1 means 30. |
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated CORS allow-list. Must include your Vercel origin in production. |
 | `BEHIND_TRUSTED_PROXY` | `0` | Set to `1` only behind a reverse proxy you control; the client IP is then read from `X-Forwarded-For`. |
 | `TRUSTED_PROXY_HOPS` | `1` | Client IP = Nth entry from the right of `X-Forwarded-For`. |
+| `REDIS_URL` | none → per-process limits | `redis://` or `rediss://`. All workers and replicas then share one count per client. Redis holds only salted IP hashes, each key expiring after one window. If Redis stops answering, each process counts alone and Redis is tried again 30 s later. |
 | `ENVIRONMENT` | unset | `production` hides `/docs`, `/redoc` and `/openapi.json`. Security headers (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, HSTS on HTTPS) are always sent. |
 | `OPENAI_API_KEY` | none → `MockLLM` | Model set in `config/config.yml` (`gpt-4o-mini`, T=0.0). For NVIDIA NIM, set `engine: nim` and `model: meta/llama-3.1-8b-instruct`, then export `NVIDIA_API_KEY`. |
 | `NEMO_SHIELD_FORCE_MOCK` | `0` | `1` forces `MockLLM` even when a key is set. |
@@ -410,19 +413,20 @@ These match [`.env.example`](../.env.example).
 ## 9. Testing and CI
 
 ```bash
-pytest -v                       # 581 tests, ~30 s (what CI runs)
+pytest -v                       # 592 tests, ~45 s (what CI runs)
 pytest tests/test_api.py -v     # gateway only
+NEMO_SHIELD_TEST_REDIS_URL=redis://localhost:6379/0 pytest tests/test_rate_limit.py   # shared limits against a real Redis
 python test_rails.py            # human-readable rail report with per-case latency
 cd frontend && npm run lint && npm run build
 ```
 
-The suite sets `NEMO_SHIELD_FORCE_MOCK=1` and `NEMO_SHIELD_FORCE_MEMORY_DB=1`, so no network, key or database is needed. It covers fast-path blocking (and proof that Colang is skipped), the halt latency budget, canonicalization of obfuscated attacks, encoded-payload decoding with bounded cost, multi-turn and split-turn scanning, output redaction and the `GATEWAY_OUTPUT` safety net, the detector/masker agreement check, ReDoS budgets on 100k-character input, preservation of non-English prompts, PII masking in the audit store, salted IP hashing and TTL retention, CORS allow/deny, rate limiting and `X-Forwarded-For` spoof resistance, fail-closed admin auth and lockout, and contract checks that keep this README, the OWASP coverage shown on the Telemetry page, and the site's rail-path and flag labels in sync with the backend.
+The suite sets `NEMO_SHIELD_FORCE_MOCK=1` and `NEMO_SHIELD_FORCE_MEMORY_DB=1`, so no network, key or database is needed. It covers fast-path blocking (and proof that Colang is skipped), the halt latency budget, canonicalization of obfuscated attacks, encoded-payload decoding with bounded cost, multi-turn and split-turn scanning, output redaction and the `GATEWAY_OUTPUT` safety net, the detector/masker agreement check, ReDoS budgets on 100k-character input, preservation of non-English prompts, PII masking in the audit store, salted IP hashing and TTL retention, CORS allow/deny, rate limiting and `X-Forwarded-For` spoof resistance, the shared Redis limit (one budget across processes, no overshoot under concurrent requests, fallback and retry when Redis is down, no raw IPs in Redis), fail-closed admin auth and lockout, and contract checks that keep this README, the OWASP coverage shown on the Telemetry page, and the site's rail-path and flag labels in sync with the backend.
 
 CI (`.github/workflows/ci.yml`) runs three parallel jobs on every push and pull request to `main`:
 
 | Job | What it runs |
 |---|---|
-| **test** | The full `pytest` suite on Python 3.12.10 with the offline mock LLM |
+| **test** | The full `pytest` suite on Python 3.12.10 with the offline mock LLM, plus a Redis service for the shared rate-limit tests |
 | **frontend** | `npm ci`, `npm run lint`, `npm run build` on Node 22 |
 | **audit** | `pip-audit -r requirements.txt`, which fails on any known vulnerability in the pinned dependencies |
 
@@ -437,6 +441,7 @@ CI (`.github/workflows/ci.yml`) runs three parallel jobs on every push and pull 
 1. Render → **New → Blueprint** → select this repo. The blueprint sets `BEHIND_TRUSTED_PROXY`, `TRUSTED_PROXY_HOPS`, `ENVIRONMENT` and `PYTHON_VERSION`, and generates `ADMIN_API_KEY` and `AUDIT_IP_SALT`.
 2. Set `MONGODB_URI` (allow Render's outbound IPs in Atlas → Network Access) and `ALLOWED_ORIGINS=https://<your-app>.vercel.app`. Leave `OPENAI_API_KEY` unset to run on `MockLLM`.
 3. Check the deploy log for `Connected to LIVE MongoDB`. `FELL BACK to IN-MEMORY` means the ledger will not survive restarts.
+4. Optional, for shared rate limits: create a Render **Key Value** instance in the same region and set `REDIS_URL` to its internal URL. The free instance (25 MB, no persistence) is enough, since counts only live for a minute. `/health` then reports `"rate_limit": "redis"`.
 
 ### Frontend on Vercel
 
@@ -452,16 +457,15 @@ CI (`.github/workflows/ci.yml`) runs three parallel jobs on every push and pull 
 These are the gaps I know about. Each was reproduced against the current code.
 
 - **Semantic bypasses.** The classifier knows fixed signals and the wording of public attack collections. It still misses more than a third of unseen public attacks (see [Measured detection](#measured-detection)), and surrounding an attack with a lot of harmless text lowers the learned score. Slow multi-turn escalation that stays under the threshold, non-English attack phrasing (flagged `UNCOVERED_LANGUAGE`, not blocked) and encodings other than base64 and hex (rot13, URL-encoding) also pass.
-- **Rate limiting is per process.** With several workers or replicas the effective limit becomes `60 × N` per minute, and restarts reset it. `TRUSTED_PROXY_HOPS` must match the deployment, or clients either share one bucket or can spoof their IP. Admin lockout is per IP, so the key's entropy is the real defense.
+- **Rate limits are per client IP.** With `REDIS_URL` set, all workers and replicas share one count. Without it, or while Redis is unreachable, each process counts alone, so the limit becomes `60 × N` per minute and a restart resets it. Many IPs together are not limited, and there are no per-key or cost-based budgets. `TRUSTED_PROXY_HOPS` must match the deployment, or clients either share one bucket or can spoof their IP. Admin lockout is per IP, so the key's entropy is the real defense.
 - **PII coverage is pattern-based.** Not covered: private-key blocks, unformatted national phone numbers, bare 9-digit SSNs and secrets described in prose. Records written before retention existed never expire.
 - **Admin access is a single shared key** with no rotation, no scoping and no audit of admin reads. The site keeps it in `sessionStorage`, so an XSS bug could read it; a server-side session with an `HttpOnly` cookie would remove that exposure.
 
 | # | Next change | Closes |
 |---|---|---|
-| 1 | **Redis token bucket** (atomic Lua `INCR` + `PEXPIRE`, keyed by resolved IP and API key), shared across workers and replicas | Per-process rate limits |
-| 2 | Server-side conversation risk keyed on `session_id`, with a decaying score across turns | Slow multi-turn escalation |
-| 3 | Scoped, rotatable admin keys behind a server-side session | Shared admin key |
-| 4 | A red-team regression corpus with a tracked false-negative rate | Measuring all of the above |
+| 1 | Server-side conversation risk keyed on `session_id`, with a decaying score across turns | Slow multi-turn escalation |
+| 2 | Scoped, rotatable admin keys behind a server-side session | Shared admin key |
+| 3 | A red-team regression corpus with a tracked false-negative rate | Measuring all of the above |
 
 ---
 
@@ -470,8 +474,9 @@ These are the gaps I know about. Each was reproduced against the current code.
 ```
 NeMo-Shield/
 ├── backend/
-│   ├── main.py          # app factory, load_dotenv, lifespan (rails pre-warm, DB connect), CORS, security headers
-│   ├── routes.py        # endpoints, fast path, rate limiter, client-IP resolution, verdict mapping
+│   ├── main.py          # app factory, load_dotenv, lifespan (rails pre-warm, DB and Redis connect), CORS, security headers
+│   ├── routes.py        # endpoints, fast path, rate-limit checks, client-IP resolution, verdict mapping
+│   ├── rate_limit.py    # sliding-window limits, shared through Redis with a per-process fallback
 │   ├── rail_trace.py    # per-request RailTrace in a ContextVar
 │   ├── security.py      # canonicalize_text, verify_admin_key
 │   ├── attack_scorer.py # word scorer (weights in attack_scorer.json)
@@ -491,7 +496,7 @@ NeMo-Shield/
 │       ├── components/              # Playground, Telemetry, AuditLedger, PolicyHub, OutputMeaning, ...
 │       ├── lib/                     # router, plain-English explainers, flags, latency scale
 │       └── services/api.js          # API client and admin-key handling
-├── tests/test_api.py    # 581 pytest cases
+├── tests/               # 592 pytest cases (test_api.py, test_rate_limit.py)
 ├── test_rails.py        # end-to-end Colang rail report
 ├── mock_llm.py          # deterministic offline LLM
 ├── docs/

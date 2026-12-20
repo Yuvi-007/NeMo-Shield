@@ -18,6 +18,7 @@ from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 
+from backend import rate_limit  # noqa: E402
 from backend.database import audit_store  # noqa: E402
 from backend.routes import behind_trusted_proxy, get_rails, router  # noqa: E402
 from backend.security import configured_admin_key, ip_salt_configured  # noqa: E402
@@ -124,7 +125,9 @@ async def lifespan(app: FastAPI):
             flush=True,
         )
     await audit_store.connect()
+    await rate_limit.connect()
     yield
+    await rate_limit.close()
     await audit_store.close()
 
 

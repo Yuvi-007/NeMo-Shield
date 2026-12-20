@@ -19,5 +19,7 @@ services:
         value: "1"
       - key: TRUSTED_PROXY_HOPS
         value: "1"
+      - key: REDIS_URL
+        sync: false
       - key: ENVIRONMENT
         value: production

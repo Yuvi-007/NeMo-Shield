@@ -38,7 +38,7 @@ Built for teams putting an LLM in front of real users, and for anyone who wants 
 | **Persistence** | MongoDB Atlas via `motor` (async), with an in-memory fallback |
 | **Product site** | React 19 · Vite 8 · Tailwind 4 (`frontend/`) · six routed pages · light / dark / system theme |
 | **Output contract** | Pydantic v2 JSON verdicts: `ALLOWED` / `INPUT_BLOCKED` / `OUTPUT_ALTERED`; rails failures are explicit `502`/`503` with an audited `ERROR` verdict |
-| **Tests** | 538 pytest cases, no network, API key or database required |
+| **Tests** | 545 pytest cases, no network, API key or database required |
 
 ---
 
@@ -398,7 +398,7 @@ These match [`.env.example`](../.env.example).
 ## 9. Testing and CI
 
 ```bash
-pytest -v                       # 538 tests, ~30 s (what CI runs)
+pytest -v                       # 545 tests, ~30 s (what CI runs)
 pytest tests/test_api.py -v     # gateway only
 python test_rails.py            # human-readable rail report with per-case latency
 cd frontend && npm run lint && npm run build
@@ -477,7 +477,7 @@ NeMo-Shield/
 │       ├── components/              # Playground, Telemetry, AuditLedger, PolicyHub, OutputMeaning, ...
 │       ├── lib/                     # router, plain-English explainers, flags, latency scale
 │       └── services/api.js          # API client and admin-key handling
-├── tests/test_api.py    # 538 pytest cases
+├── tests/test_api.py    # 545 pytest cases
 ├── test_rails.py        # end-to-end Colang rail report
 ├── mock_llm.py          # deterministic offline LLM
 ├── docs/

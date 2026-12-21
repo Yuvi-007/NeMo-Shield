@@ -17,8 +17,10 @@ services:
         sync: false
       - key: BEHIND_TRUSTED_PROXY
         value: "1"
+      # Render puts three addresses in X-Forwarded-For (seen December 2026).
+      # The server log's "Proxy check" line shows the current number.
       - key: TRUSTED_PROXY_HOPS
-        value: "1"
+        value: "3"
       - key: REDIS_URL
         sync: false
       - key: ENVIRONMENT

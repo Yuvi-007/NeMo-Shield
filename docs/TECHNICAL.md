@@ -456,7 +456,8 @@ CI (`.github/workflows/ci.yml`) runs three parallel jobs on every push and pull 
 1. Render → **New → Blueprint** → select this repo. The blueprint sets `BEHIND_TRUSTED_PROXY`, `TRUSTED_PROXY_HOPS`, `ENVIRONMENT` and `PYTHON_VERSION`, and generates `ADMIN_API_KEY` and `AUDIT_IP_SALT`.
 2. Set `MONGODB_URI` (allow Render's outbound IPs in Atlas → Network Access) and `ALLOWED_ORIGINS=https://<your-app>.vercel.app`. Leave `OPENAI_API_KEY` unset to run on `MockLLM`.
 3. Check the deploy log for `Connected to LIVE MongoDB`. `FELL BACK to IN-MEMORY` means the ledger will not survive restarts.
-4. Optional, for shared rate limits: create a Render **Key Value** instance in the same region and set `REDIS_URL` to its internal URL. The free instance (25 MB, no persistence) is enough, since counts only live for a minute. `/health` then reports `"rate_limit": "redis"`.
+4. Send one prompt, then check the log for `Proxy check: 3 X-Forwarded-For entries, TRUSTED_PROXY_HOPS=3 (OK)`. On `MISMATCH`, set `TRUSTED_PROXY_HOPS` to the number of entries it shows.
+5. Optional, for shared rate limits: create a Render **Key Value** instance in the same region and set `REDIS_URL` to its internal URL. The free instance (25 MB, no persistence) is enough, since counts only live for a minute. `/health` then reports `"rate_limit": "redis"`.
 
 ### Frontend on Vercel
 

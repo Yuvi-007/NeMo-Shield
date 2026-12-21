@@ -2436,7 +2436,7 @@ def test_console_owasp_coverage_matches_readme():
     documented = {
         f"LLM{m.group(1)}"
         for line in readme.splitlines()
-        if line.startswith("|") and "Partial" in line
+        if line.startswith("| LLM")
         for m in re.finditer(r"LLM(\d\d):2025", line)
     }
     console = root.joinpath("frontend", "src", "components", "Telemetry.jsx").read_text(encoding="utf-8")

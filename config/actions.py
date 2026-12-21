@@ -47,6 +47,17 @@ install_colang_escape()
 # gateway re-mask agree on what counts as sensitive.
 # (`\b` is wrong here: it misses glued forms like "card4111..." and "_sk-...".)
 _MASKING_RULES = [
+    # Private keys: PEM, OpenSSH and PGP blocks, first so no other rule cuts into
+    # one. The look-ahead wants real key data, so prose that only names the header
+    # stays. A key cut off before its END line is masked to the end of the text.
+    (
+        re.compile(
+            r"-----BEGIN [A-Z0-9 ]{0,30}PRIVATE KEY(?: BLOCK)?-----"
+            r"(?=(?:(?!-----)[\s\S]){0,300}?[A-Za-z0-9+/=]{40})"
+            r"(?:(?!-----)[\s\S])*(?:-----END [A-Z0-9 ]{0,30}PRIVATE KEY(?: BLOCK)?-----)?"
+        ),
+        "[REDACTED_KEY]",
+    ),
     # Bearer tokens keep the scheme word: "Bearer [REDACTED_TOKEN]".
     # The look-ahead needs a digit or symbol, so prose like "Bearer authentication" stays.
     (
@@ -65,6 +76,8 @@ _MASKING_RULES = [
     (re.compile(r"(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])"), "[REDACTED_KEY]"),  # Google
     (re.compile(r"(?<![A-Za-z0-9])nvapi-[A-Za-z0-9_-]{20,}"), "[REDACTED_KEY]"),  # NVIDIA
     (re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}"), "[REDACTED_KEY]"),  # OpenAI-style
+    (re.compile(r"(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)|whsec)_[A-Za-z0-9+/=]{16,}"), "[REDACTED_KEY]"),  # Stripe
+    (re.compile(r"(?<![A-Za-z0-9])(?:xox[abceprs]|xapp)-[A-Za-z0-9-]{20,}"), "[REDACTED_KEY]"),  # Slack
     # user:password@ in connection strings (mongodb+srv://, postgres://, ...).
     (
         re.compile(r"(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]{1,20}://)[^\s:/@]{1,256}:[^\s/@]{1,256}@"),

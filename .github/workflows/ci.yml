@@ -8,6 +8,9 @@ on:
 
 # Three independent jobs run in parallel; tests/test_api.py checks that each
 # required step stays in this file.
+permissions:
+  contents: read
+
 jobs:
   test:
     # Pinned: actions/setup-python has no 3.12.10 build for Ubuntu 26.04 (ubuntu-latest).
@@ -65,6 +68,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Audit npm packages
+        run: npm audit --audit-level=high
 
       - name: Lint
         run: npm run lint

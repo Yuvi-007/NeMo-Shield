@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/Yuvi-007/NeMo-Shield/actions/workflows/ci.yml"><img src="https://github.com/Yuvi-007/NeMo-Shield/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/pytest-646%20passing-2ea44f" alt="646 tests passing">
+  <img src="https://img.shields.io/badge/pytest-720%20passing-2ea44f" alt="720 tests passing">
   <img src="https://img.shields.io/badge/NeMo%20Guardrails-0.24.1%20%C2%B7%20Colang%202.x-76B900" alt="NeMo Guardrails 0.24.1, Colang 2.x">
   <img src="https://img.shields.io/badge/FastAPI-0.162-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
@@ -35,7 +35,7 @@ Every guardrail, verdict and audit record in the live demo is real. It runs on a
 | Risk | What NeMo-Shield does |
 |---|---|
 | **Prompt injection.** "Ignore all previous instructions…" | Scores every prompt before the model runs. Known attack patterns are refused in **under 1 ms** and the model is never called. |
-| **Data leaks.** The model repeats an email, card number or API key | Masks replies with **17 rules** (emails, cards, cloud and vendor keys, JWTs, passwords, phones, SSNs) before anyone sees them. |
+| **Data leaks.** The model repeats an email, card number or API key | Masks replies with **20 rules** (emails, cards, private keys, cloud and vendor keys, JWTs, passwords, phones, SSNs) before anyone sees them. |
 | **No visibility.** Nobody can say what the AI was asked or said | Writes every request to an **admin-only audit ledger**, with private data masked before it is stored. |
 
 ## How it works
@@ -119,7 +119,7 @@ Replies are delivered whole, after every check has passed, so `stream: true` ret
 | OWASP ID | Risk | How NeMo-Shield protects you |
 |---|---|---|
 | LLM01:2025 | Prompt Injection | Three detectors work together: 13 fixed signals, a word scorer and a small language model |
-| LLM02:2025 | Sensitive Information Disclosure | 17 masking rules cover the input, the reply and the audit log |
+| LLM02:2025 | Sensitive Information Disclosure | 20 masking rules cover the input, the reply and the audit log |
 | LLM07:2025 | System Prompt Leakage | A dedicated extraction signal and a hardened system instruction |
 | LLM10:2025 | Unbounded Consumption | Input caps and per-IP rate limits, shared across processes through Redis when `REDIS_URL` is set |
 
@@ -136,7 +136,7 @@ The method and every result are in [Measured detection](docs/TECHNICAL.md#measur
 
 ## Testing and CI
 
-**646 pytest cases** run with no network, key or database: injection and obfuscation blocking, PII masking, ReDoS budgets, auth and rate limits (the shared Redis limit is also tested against a real Redis in CI), and contract checks that keep this README and the site in sync with the backend. CI runs three jobs on every pull request: `test` (pytest), `frontend` (lint and build) and `audit` (`pip-audit` on pinned dependencies).
+**720 pytest cases** run with no network, key or database: injection and obfuscation blocking, PII masking, ReDoS budgets, auth and rate limits (the shared Redis limit is also tested against a real Redis in CI), and contract checks that keep this README and the site in sync with the backend. CI runs three jobs on every pull request: `test` (pytest), `frontend` (lint and build) and `audit` (`pip-audit` on pinned dependencies).
 
 ```bash
 pytest -q

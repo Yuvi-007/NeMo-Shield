@@ -42,6 +42,9 @@ except ImportError:  # pragma: no cover - motor is listed in requirements.txt
 # never expired by the index.
 CREATED_AT = "created_at"
 DEFAULT_RETENTION_DAYS = 30
+# Without MongoDB, records are held in memory. Anyone can add one by sending a
+# prompt, so keep only the newest: at up to a few KB each, about 20 MB at most.
+MAX_MEMORY_RECORDS = 5000
 # Mongo error codes when an index exists with different options.
 _INDEX_OPTIONS_CONFLICT = {85, 86}
 
@@ -236,7 +239,9 @@ class AuditStore:
                 return
             except Exception as exc:  # noqa: BLE001
                 logger.error("Failed to write audit log to MongoDB (%s); kept in memory.", exc)
-        self._memory[AUDIT_LOGS].append(_with_created_at(entry))
+        records = self._memory[AUDIT_LOGS]
+        records.append(_with_created_at(entry))
+        del records[:-MAX_MEMORY_RECORDS]
 
     async def find_audit_logs(
         self, limit: int = 50, skip: int = 0, verdict: Optional[str] = None

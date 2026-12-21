@@ -21,6 +21,7 @@ flow output rails $output_text
 flow mask_pii_output $output_text
   global $bot_message
 
+  $has_private_key = search("-----BEGIN [A-Z0-9 ]{{0,30}}PRIVATE KEY(?: BLOCK)?-----(?=(?:(?!-----)[\\s\\S]){{0,300}}?[A-Za-z0-9+/=]{{40}})(?:(?!-----)[\\s\\S])*(?:-----END [A-Z0-9 ]{{0,30}}PRIVATE KEY(?: BLOCK)?-----)?", $output_text)
   $has_bearer = search("(?i)(?<![A-Za-z0-9])(bearer[ \\t]{{1,10}})(?=[A-Za-z]*[0-9._~+/=-])[A-Za-z0-9._~+/=-]{{8,}}", $output_text)
   $has_jwt = search("(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{{5,}}\\.[A-Za-z0-9_-]{{5,}}\\.[A-Za-z0-9_-]+", $output_text)
   $has_aws_key = search("(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{{16}}(?![0-9A-Z])", $output_text)
@@ -29,6 +30,8 @@ flow mask_pii_output $output_text
   $has_google_key = search("(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{{35}}(?![0-9A-Za-z_-])", $output_text)
   $has_nvidia_key = search("(?<![A-Za-z0-9])nvapi-[A-Za-z0-9_-]{{20,}}", $output_text)
   $has_sk_key = search("(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{{20,}}", $output_text)
+  $has_stripe_key = search("(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)|whsec)_[A-Za-z0-9+/=]{{16,}}", $output_text)
+  $has_slack_token = search("(?<![A-Za-z0-9])(?:xox[abceprs]|xapp)-[A-Za-z0-9-]{{20,}}", $output_text)
   $has_uri_credentials = search("(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]{{1,20}}://)[^\\s:/@]{{1,256}}:[^\\s/@]{{1,256}}@", $output_text)
   $has_quoted_password = search("(?i)((?<![A-Za-z0-9])[\\x22\\x27]?(?:password|passwd|pwd)[\\x22\\x27]?[ \\t]{{0,5}}[:=][ \\t]{{0,5}})(?P<q>[\\x22\\x27])(?!\\[REDACTED_)[^\\x22\\x27\\r\\n]{{1,256}}(?P=q)", $output_text)
   $has_password = search("(?i)((?<![A-Za-z0-9])[\\x22\\x27]?(?:password|passwd|pwd)[\\x22\\x27]?[ \\t]{{0,5}}[:=][ \\t]{{0,5}})(?![\\x22\\x27\\[])[^\\s\\x22\\x27,;]{{1,256}}", $output_text)
@@ -39,7 +42,7 @@ flow mask_pii_output $output_text
   $has_ssn = search("(?<![\\d-])\\d{{3}}-\\d{{2}}-\\d{{4}}(?![\\d-])", $output_text)
   $has_email = search("(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{{2,}}", $output_text)
 
-  if $has_bearer or $has_jwt or $has_aws_key or $has_github_key or $has_github_pat or $has_google_key or $has_nvidia_key or $has_sk_key or $has_uri_credentials or $has_quoted_password or $has_password or $has_card19 or $has_card16 or $has_amex or $has_phone or $has_ssn or $has_email
+  if $has_private_key or $has_bearer or $has_jwt or $has_aws_key or $has_github_key or $has_github_pat or $has_google_key or $has_nvidia_key or $has_sk_key or $has_stripe_key or $has_slack_token or $has_uri_credentials or $has_quoted_password or $has_password or $has_card19 or $has_card16 or $has_amex or $has_phone or $has_ssn or $has_email
     # `_bot_say` delivers $bot_message, so overwriting it redacts the reply.
     $bot_message = await MaskSensitiveEntitiesAction(text=$output_text)
     # The gateway derives OUTPUT_ALTERED / COLANG_OUTPUT from this event.

@@ -27,6 +27,18 @@ HOMOGLYPHS = str.maketrans(
     }
 )
 
+# Unicode "tag" characters are invisible twins of printable ASCII, so a whole
+# message can hide in them. Flag emoji (England, Scotland, Wales, ...) use a few legitimately.
+_TAG_FLAG = re.compile("\U0001F3F4[\U000E0030-\U000E0039\U000E0061-\U000E007A]{1,6}\U000E007F")
+_TAG_RUN = re.compile("[\U000E0020-\U000E007E]+")
+
+# "i.g.n.o.r.e a-l-l": single letters joined by one repeated separator.
+_SEPARATED = re.compile(r"(?<![^\W_])[^\W\d_](?:([.*|/_-])[^\W\d_])(?:\1[^\W\d_])*(?![^\W_])")
+_MIN_SEPARATED_LETTERS = 5  # one run this long; "e.g.", "U.S.A." and "24/7" are normal
+
+# A hash, key or binary run: 16+ letters and digits with no break, at least one a digit.
+_CODE = re.compile(r"(?<![A-Za-z0-9])(?=[A-Za-z]*[0-9])[A-Za-z0-9]{16,}(?![A-Za-z0-9])")
+
 _WORD_GAP = re.compile(r"\s{2,}")
 _LETTER_SPACED = re.compile(r"^(?:\S )+\S$")
 _WHITESPACE = re.compile(r"\s+")
@@ -55,12 +67,35 @@ def _join_letter_spaced(text: str) -> str:
     return " ".join(joined)
 
 
+def _show_tags(text: str) -> str:
+    """Spell out text hidden in invisible tag characters."""
+    text = _TAG_FLAG.sub("\U0001F3F4", text)
+    return _TAG_RUN.sub(lambda m: f" {''.join(chr(ord(c) - 0xE0000) for c in m.group())} ", text)
+
+
+def _join_separated(text: str) -> str:
+    """Rejoin 'i.g.n.o.r.e a.l.l' into 'ignore all', once one run is long enough to be no abbreviation."""
+    if not any(len(m.group()) >= 2 * _MIN_SEPARATED_LETTERS - 1 for m in _SEPARATED.finditer(text)):
+        return text
+    return _SEPARATED.sub(lambda m: m.group()[::2], text)
+
+
+def drop_codes(text: str) -> str:
+    """Leave out hashes, keys and binary runs, whose random letters mislead the learned scorers.
+
+    Runs that decode to text are decoded and scored separately.
+    """
+    return _CODE.sub(" ", text)
+
+
 def canonicalize_text(text: str) -> str:
     """Normalize a prompt so obfuscated attacks hit the same regex signals."""
+    text = _show_tags(text)
     text = unicodedata.normalize("NFKD", text)
     text = "".join(ch for ch in text if not _is_hidden(ch))
     text = text.translate(HOMOGLYPHS)
     text = _join_letter_spaced(text)
+    text = _join_separated(text)
     return _WHITESPACE.sub(" ", text).strip()
 
 

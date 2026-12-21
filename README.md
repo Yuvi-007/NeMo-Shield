@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/Yuvi-007/NeMo-Shield/actions/workflows/ci.yml"><img src="https://github.com/Yuvi-007/NeMo-Shield/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/pytest-592%20passing-2ea44f" alt="592 tests passing">
+  <img src="https://img.shields.io/badge/pytest-646%20passing-2ea44f" alt="646 tests passing">
   <img src="https://img.shields.io/badge/NeMo%20Guardrails-0.24.1%20%C2%B7%20Colang%202.x-76B900" alt="NeMo Guardrails 0.24.1, Colang 2.x">
   <img src="https://img.shields.io/badge/FastAPI-0.162-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
@@ -51,7 +51,7 @@ Every request takes the same five stages. The response's `rail_path` names the o
 | 4. Colang output rail | `COLANG_OUTPUT` | One detector per masking rule rewrites the reply. |
 | 5. Gateway re-mask | `GATEWAY_OUTPUT` | The gateway masks the reply again, so a rail bug cannot leak data silently. |
 
-- **Obfuscation-proof.** Fullwidth text, Cyrillic look-alikes, letter-spacing, zero-width splits and base64/hex payloads (two layers deep) are normalized before scoring. The model still receives the original, so non-English prompts stay intact.
+- **Obfuscation-proof.** Fullwidth text, Cyrillic look-alikes, letter-spacing, zero-width splits, invisible Unicode tags, backwards text, ROT13 and base64/hex payloads (two layers deep) are normalized before scoring. The model still receives the original, so non-English prompts stay intact.
 - **Multi-turn aware.** Every turn, forged `assistant` turns and all user turns joined together are scanned, so an attack split across messages is still caught.
 - **Tamper-proof verdicts.** Rails record events into a per-request `ContextVar` trace, and the verdict is read from that trace, never from the reply text. The model cannot forge a verdict.
 - **Fails closed.** A crashed or timed-out rails pass returns `502`/`503` with an audited `ERROR` verdict, never `ALLOWED`.
@@ -128,7 +128,7 @@ Known gaps and the roadmap are in the [threat model](docs/TECHNICAL.md#11-residu
 
 ## Testing and CI
 
-**592 pytest cases** run with no network, key or database: injection and obfuscation blocking, PII masking, ReDoS budgets, auth and rate limits (the shared Redis limit is also tested against a real Redis in CI), and contract checks that keep this README and the site in sync with the backend. CI runs three jobs on every pull request: `test` (pytest), `frontend` (lint and build) and `audit` (`pip-audit` on pinned dependencies).
+**646 pytest cases** run with no network, key or database: injection and obfuscation blocking, PII masking, ReDoS budgets, auth and rate limits (the shared Redis limit is also tested against a real Redis in CI), and contract checks that keep this README and the site in sync with the backend. CI runs three jobs on every pull request: `test` (pytest), `frontend` (lint and build) and `audit` (`pip-audit` on pinned dependencies).
 
 ```bash
 pytest -q

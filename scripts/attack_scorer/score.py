@@ -1,4 +1,4 @@
-"""Steps 3 and 5: score every prompt with the real classifier and print the rates.
+"""Run before and after step 4: score every prompt with the real classifier and print the rates.
 
 Also lists the practice-half mistakes in practice_errors.json. Exam texts are never written out.
 """

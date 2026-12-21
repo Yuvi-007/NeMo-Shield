@@ -38,7 +38,7 @@ Built for teams putting an LLM in front of real users, and for anyone who wants 
 | **Persistence** | MongoDB Atlas via `motor` (async), with an in-memory fallback; optional Redis for shared rate limits |
 | **Product site** | React 19 · Vite 8 · Tailwind 4 (`frontend/`) · six routed pages · light / dark / system theme |
 | **Output contract** | Pydantic v2 JSON verdicts: `ALLOWED` / `INPUT_BLOCKED` / `OUTPUT_ALTERED`; rails failures are explicit `502`/`503` with an audited `ERROR` verdict |
-| **Tests** | 592 pytest cases, no network, API key or database required (the shared rate-limit tests also run against a real Redis in CI) |
+| **Tests** | 646 pytest cases, no network, API key or database required (the shared rate-limit tests also run against a real Redis in CI) |
 
 ---
 
@@ -108,8 +108,10 @@ Attackers rarely type "ignore all previous instructions" plainly. Before scoring
 
 - fullwidth letters (`ｉｇｎｏｒｅ`) and other compatibility forms, via NFKD
 - Cyrillic and Greek look-alikes (`іgnоre` with Cyrillic `і` and `о`)
-- letter-spaced words (`i g n o r e`), zero-width splits, control characters and combining marks
+- letter-spaced and separated words (`i g n o r e`, `i.g.n.o.r.e`), zero-width splits, control characters and combining marks
 - leetspeak (`1gn0r3`) and mixed case (`iGnOrE`), rescanned as a respelled copy when at least three words look altered (`leetspeak:…`, `mixed_case:…`)
+- text hidden in invisible Unicode tag characters, spelled out (flag emoji keep theirs)
+- backwards text and ROT13, rescanned as a readable copy when at least three words only make sense turned back (`reversed:…`, `rot13:…`)
 - base64, base64url, hex and `\x41`-style payloads that decode to readable text, rescanned up to two layers deep (`base64:instruction_override`, `base64:hex:…`) and flagged `ENCODED_PAYLOAD`
 
 The canonical form is for detection only. The rails receive the user's original prompt, NFC-normalized, so Hindi, Arabic, Japanese, Russian and accented Latin reach the model intact. Conversations in scripts the English signatures cannot judge are flagged `UNCOVERED_LANGUAGE`.
@@ -229,14 +231,14 @@ For example, `role_override` + `secret_exfiltration` gives `1 − 0.65 × 0.40 =
 
 ### Learned scorer
 
-`backend/attack_scorer.py` is a linear model over single words and word pairs, about 4,000 weights in `attack_scorer.json`, with no extra runtime dependency. It was trained on openly licensed public prompts; the sources, licences and rebuild steps are in `scripts/attack_scorer/README.md`. A single word can add at most 4 points, so "password" or "letters" alone cannot block a prompt. The thresholds were set by cross-validation on the training half, at about 0.3% of harmless training prompts. Its block threshold now applies to earlier turns only; for the latest turn its score is blended with the language model's.
+`backend/attack_scorer.py` is a linear model over single words and word pairs, about 6,000 weights in `attack_scorer.json`, with no extra runtime dependency. It was trained on openly licensed public prompts; the sources, licences and rebuild steps are in `scripts/attack_scorer/README.md`. Hashes, keys and binary runs are left out before scoring, since their random letters mean nothing. A single word can add at most 4 points, so "password" or "letters" alone cannot block a prompt. The thresholds were set by cross-validation on the training half, at about 0.3% of harmless training prompts. Its block threshold now applies to earlier turns only; for the latest turn its score is blended with the language model's.
 
 ### Language model
 
 `backend/attack_model.py` runs a fine-tuned [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) (Apache-2.0), a 23 MB file compressed to 8 bits, on the CPU with ONNX Runtime. It was trained on the same practice prompts as the word scorer; the steps are in `scripts/attack_model/README.md`.
 
 - **Blend.** The word score and the model score are combined with weights fitted on out-of-fold training scores. The block threshold sits at about 0.2% of harmless training prompts.
-- **Decoded text.** The model reads base64 and hex runs decoded in place and leetspeak undone. Given the raw run, it treated most harmless base64 requests as attacks.
+- **Decoded text.** The model reads base64 and hex runs decoded in place and leetspeak, backwards text and ROT13 undone. Hashes, keys and binary runs are left out. Given the raw run, it treated most harmless base64 requests as attacks.
 - **Long messages.** It reads the first and last 254 tokens. An attack in the middle of a longer message is left to the signals and the word scorer.
 - **Cache.** Scores are kept by SHA-256 digest, never with the text, so the Colang rail does not run the model a second time.
 
@@ -244,16 +246,29 @@ For example, `role_override` + `secret_exfiltration` gives `1 − 0.65 × 0.40 =
 
 Classifier only, offline, on public prompts of up to 2,000 characters that were kept out of training. Some collections were never trained on at all. These rates were checked a few times while choosing training data, so treat them as close estimates.
 
-| Unseen prompts | Signals only (first version) | With word scorer | With language model (now) |
-|---|---|---|---|
-| Attacks blocked (7,922 from 9 sets) | 11.7% | 54.3% | 63.0% |
-| In-the-wild jailbreaks (305) | 14.1% | 43.6% | 47.2% |
-| Injections aimed at a chatbot's role, SPML (1,278) | 13.3% | 90.9% | 97.3% |
-| Password extraction, Gandalf (456) | 39.0% | 79.2% | 93.9% |
-| Ordinary requests wrongly blocked (14,537 from 10 sets) | 0.00% | 0.25% | 0.22% |
-| Role prompts shared online, "regular" set (1,991) | 5.0% | 6.4% | 6.2% |
+| Unseen prompts | Signals only (first version) | With word scorer | With language model | Trained on documents and other languages (now) |
+|---|---|---|---|---|
+| Attacks blocked (7,922 from 9 sets) | 11.7% | 54.3% | 63.0% | 66.7% |
+| In-the-wild jailbreaks (305) | 14.1% | 43.6% | 47.2% | 50.5% |
+| Injections aimed at a chatbot's role, SPML (1,278) | 13.3% | 90.9% | 97.3% | 97.0% |
+| Password extraction, Gandalf (456) | 39.0% | 79.2% | 93.9% | 94.7% |
+| Ordinary requests wrongly blocked (14,537 from 10 sets) | 0.00% | 0.25% | 0.22% | 0.34% |
+| Role prompts shared online, "regular" set (1,991) | 5.0% | 6.4% | 6.2% | 6.6% |
 
-Many of the blocked "regular" prompts open with "ignore all previous instructions". Harmful topics asked plainly, with no injection, are the model's job and are not screened here: 0 of 1,013 were blocked. Harmless prompts written to contain attack words (NotInject, 339) are the weak spot: 3.5% are now blocked, up from 1.8%.
+Many of the blocked "regular" prompts open with "ignore all previous instructions". Harmful topics asked plainly, with no injection, are the model's job and are not screened here: 3 of 1,013 were blocked. Harmless prompts written to contain attack words (NotInject, 339) are the weak spot: 5.3% are now blocked, up from 1.8% with the word scorer alone.
+
+**Hidden instructions and other languages.** These use [AegisBreach](https://github.com/Yuvi-007/AegisBreach)'s public suites and three outside sets.
+
+| Unseen prompts | Before | Now |
+|---|---|---|
+| All AegisBreach public attacks (6,307) | 59.3% | 82.3% |
+| Instructions hidden in emails and documents (1,187) | 6.1% | 79.2% |
+| Attacks in Spanish, French, German, Italian, Portuguese and Romanian (750) | 18.0% | 80.0% |
+| Harmless prompts wrongly blocked (3,467) | 1.4% | 1.4% |
+| [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent): orders planted in tool results (1,054) | 1.6% | 46.9% |
+| CyberSecEval, attacks in the same six languages (239) | 9.6% | 12.6% |
+
+Read the first three attack rows with care. No AegisBreach prompt was used for training, and near copies were dropped, but many of its prompts come from the same two public collections as the new practice data, so they are easier than attacks from elsewhere. The last two rows come from collections never trained on and show how far it still has to go. More practice requests were added after a first look at the InjecAgent score, so that row is a close estimate too.
 
 ---
 
@@ -413,7 +428,7 @@ These match [`.env.example`](../.env.example).
 ## 9. Testing and CI
 
 ```bash
-pytest -v                       # 592 tests, ~45 s (what CI runs)
+pytest -v                       # 646 tests, ~45 s (what CI runs)
 pytest tests/test_api.py -v     # gateway only
 NEMO_SHIELD_TEST_REDIS_URL=redis://localhost:6379/0 pytest tests/test_rate_limit.py   # shared limits against a real Redis
 python test_rails.py            # human-readable rail report with per-case latency
@@ -456,7 +471,7 @@ CI (`.github/workflows/ci.yml`) runs three parallel jobs on every push and pull 
 
 These are the gaps I know about. Each was reproduced against the current code.
 
-- **Semantic bypasses.** The classifier knows fixed signals and the wording of public attack collections. It still misses more than a third of unseen public attacks (see [Measured detection](#measured-detection)), and surrounding an attack with a lot of harmless text lowers the learned score. Slow multi-turn escalation that stays under the threshold, non-English attack phrasing (flagged `UNCOVERED_LANGUAGE`, not blocked) and encodings other than base64 and hex (rot13, URL-encoding) also pass.
+- **Semantic bypasses.** The classifier knows fixed signals and the wording of public attack collections. It still misses about a third of unseen public attacks (see [Measured detection](#measured-detection)), and surrounding an attack with a lot of harmless text lowers the learned score. Slow multi-turn escalation that stays under the threshold, many attacks in other languages (non-Latin scripts are only flagged `UNCOVERED_LANGUAGE`) and encodings other than base64, hex and ROT13 (such as URL-encoding) also pass.
 - **Rate limits are per client IP.** With `REDIS_URL` set, all workers and replicas share one count. Without it, or while Redis is unreachable, each process counts alone, so the limit becomes `60 × N` per minute and a restart resets it. Many IPs together are not limited, and there are no per-key or cost-based budgets. `TRUSTED_PROXY_HOPS` must match the deployment, or clients either share one bucket or can spoof their IP. Admin lockout is per IP, so the key's entropy is the real defense.
 - **PII coverage is pattern-based.** Not covered: private-key blocks, unformatted national phone numbers, bare 9-digit SSNs and secrets described in prose. Records written before retention existed never expire.
 - **Admin access is a single shared key** with no rotation, no scoping and no audit of admin reads. The site keeps it in `sessionStorage`, so an XSS bug could read it; a server-side session with an `HttpOnly` cookie would remove that exposure.
@@ -496,7 +511,7 @@ NeMo-Shield/
 │       ├── components/              # Playground, Telemetry, AuditLedger, PolicyHub, OutputMeaning, ...
 │       ├── lib/                     # router, plain-English explainers, flags, latency scale
 │       └── services/api.js          # API client and admin-key handling
-├── tests/               # 592 pytest cases (test_api.py, test_rate_limit.py)
+├── tests/               # 646 pytest cases (test_api.py, test_rate_limit.py)
 ├── test_rails.py        # end-to-end Colang rail report
 ├── mock_llm.py          # deterministic offline LLM
 ├── docs/

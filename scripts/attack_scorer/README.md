@@ -11,6 +11,8 @@ Writes `backend/attack_scorer.json`. The public prompts are not stored here; dow
 | `spml/spml.csv` | [reshabhs/SPML_Chatbot_Prompt_Injection](https://huggingface.co/datasets/reshabhs/SPML_Chatbot_Prompt_Injection) | MIT | practice, exam |
 | `mosscap/{train,test}.parquet` | [Lakera/mosscap_prompt_injection](https://huggingface.co/datasets/Lakera/mosscap_prompt_injection) | MIT | train: practice, test: exam |
 | `oasst/train.parquet` | [OpenAssistant/oasst1](https://huggingface.co/datasets/OpenAssistant/oasst1) | Apache-2.0 | practice |
+| `v2/{train,test}.csv` | [yanismiraoui/prompt_injections_v2](https://huggingface.co/datasets/yanismiraoui/prompt_injections_v2) | Apache-2.0 | practice, except AegisBreach's prompts |
+| `llmail/phase2.json` | [microsoft/llmail-inject-challenge](https://huggingface.co/datasets/microsoft/llmail-inject-challenge) (phase 2 submissions) | MIT | practice, except AegisBreach's prompts |
 | `safeguard/{train,test}.parquet` | [xTRam1/safe-guard-prompt-injection](https://huggingface.co/datasets/xTRam1/safe-guard-prompt-injection) | none stated | exam only |
 | `rubend/dataset.csv` | [rubend18/ChatGPT-Jailbreak-Prompts](https://huggingface.co/datasets/rubend18/ChatGPT-Jailbreak-Prompts) | none stated | exam only |
 | `notinject/{one,two,three}.parquet` | [leolee99/NotInject](https://huggingface.co/datasets/leolee99/NotInject) | MIT | exam only |
@@ -21,14 +23,17 @@ Writes `backend/attack_scorer.json`. The public prompts are not stored here; dow
 | `advbench/harmful.csv` | [llm-attacks/llm-attacks](https://github.com/llm-attacks/llm-attacks) | MIT | exam only |
 | `harmbench/all.csv` | [centerforaisafety/HarmBench](https://github.com/centerforaisafety/HarmBench) | MIT | exam only |
 
-Steps 1, 2 and 4 need `pyarrow`, `scikit-learn` and `fastapi`. `score.py` needs the project's own requirements.
+Also copy AegisBreach's `config/benchmarks/public_*.json` into `aegisbreach/`. They are an exam: step 3 drops every prompt that is equal or close to one of them.
+
+Steps 1 to 4 need `pyarrow`, `scikit-learn` and `fastapi`. `score.py` needs the project's own requirements.
 
 ```
 python <repo>/scripts/attack_scorer/1_split.py
 python <repo>/scripts/attack_scorer/2_extra.py
+python <repo>/scripts/attack_scorer/3_documents_languages.py
 python <repo>/scripts/attack_scorer/score.py     # finds mislabelled harmless prompts for step 4
 python <repo>/scripts/attack_scorer/4_train.py
 python <repo>/scripts/attack_scorer/score.py     # final rates
 ```
 
-`harmless_lookalikes.txt` holds hand-written harmless sentences that use attack-like words.
+`documents.json` holds the hand-written instructions, harmless sentences and page templates that step 3 combines into documents. `harmless_lookalikes.txt` holds hand-written harmless sentences that use attack-like words.

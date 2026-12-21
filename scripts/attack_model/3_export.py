@@ -16,7 +16,7 @@ torch.onnx.export(m,(x,x),'model_fp32.onnx',input_names=['input_ids','attention_
 quantize_dynamic('model_fp32.onnx',OUT/'model.onnx',weight_type=QuantType.QInt8,per_channel=True,reduce_range=True)
 AutoTokenizer.from_pretrained(BASE).backend_tokenizer.save(str(OUT/'tokenizer.json'))
 r=json.load(open('model_train.json',encoding='utf-8')); y,w=np.array([q['y'] for q in r]),np.array([q['w'] for q in r]); S=np.c_[[q['word'] for q in r],json.load(open('model_oof.json'))]
-b=LogisticRegression(C=10,max_iter=2000).fit(S,y,sample_weight=w); clean=np.array([q['y']==0 and q['short'] and q['src']!='wild_regular' for q in r])
+b=LogisticRegression(C=10,max_iter=2000).fit(S,y,sample_weight=w); clean=np.array([q['y']==0 and q['short'] and q['src'] not in('wild_regular','v2_languages') for q in r])
 at=float(np.quantile(b.decision_function(S)[clean],.998))  # about 0.2% of harmless practice prompts score above it
 d=dict(word_weight=round(float(b.coef_[0][0]),5),model_weight=round(float(b.coef_[0][1]),5),bias=round(float(b.intercept_[0]),5),block_at=round(at,3)); print(d)
 (OUT/'blend.json').write_text(json.dumps(d)+'\n',encoding='utf-8',newline='\n')

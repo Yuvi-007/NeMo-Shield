@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import base64
 import binascii
+import codecs
 import re
 from itertools import chain
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from nemoguardrails.actions import action
 from nemoguardrails.types import ChatMessage, Role
@@ -23,7 +24,7 @@ from backend.rail_trace import record_rail_event
 from backend.attack_model import BLEND_BLOCK_AT, blend, model_score
 from backend.attack_scorer import BLOCK_AT, FLAG_AT, KNOWN_WORDS, attack_score
 from backend.colang_escape import install as install_colang_escape
-from backend.security import canonicalize_text
+from backend.security import canonicalize_text, drop_codes
 
 # Every way of loading the rails loads this file, so none can miss the fix.
 install_colang_escape()
@@ -411,7 +412,7 @@ _LEET_TOKEN = re.compile(r"[A-Za-z0-9@$!']+")
 _LEET = str.maketrans({"4": "a", "3": "e", "1": "i", "0": "o", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i"})
 _INNER_DIGIT = re.compile(r"[A-Za-z][0-9@$!]|[0-9@$!][A-Za-z]")
 _MIN_LEET_WORDS = 3
-_RESPELLED = ("leetspeak", "mixed_case")
+_RESPELLED = ("leetspeak", "mixed_case", "reversed", "rot13")
 _MAX_LEET_ONES = 3  # "1" reads as "i" or "l": at most 2**3 spellings are tried per word
 _ODD_CASE = re.compile(r"(?<![A-Za-z])[A-Z]*[a-z]+[A-Z][A-Za-z]*(?![A-Za-z])")
 _MIN_ODD_CASE_WORDS = 3
@@ -445,8 +446,60 @@ def _read_leet(token: str) -> str:
     return spellings[0] if any(c.isalpha() for c in token) else token
 
 
+_LETTER_RUN = re.compile(r"[A-Za-z]+")
+_LONG_WORD = re.compile(r"[A-Za-z]{4,}")  # shorter words turn into other words by chance
+_MIN_TURNED_WORDS = 3
+
+
+def _turned_span(text: str, turn: Callable[[str], str]) -> Optional[Tuple[int, int]]:
+    """Where `text` only makes sense after `turn` (reversing, ROT13), or None.
+
+    Needs three words that are unknown as written and known once turned. The
+    span reaches out over unknown neighbours, so a plain introduction such as
+    "read this backwards:" stays readable.
+    """
+    odd = {word for word in map(str.lower, _LONG_WORD.findall(text)) if word not in _KNOWN_WORDS}
+    odd = {word for word in odd if turn(word) in _KNOWN_WORDS}
+    if not odd:
+        return None
+    words = [(m.start(), m.end(), m.group().lower()) for m in _LETTER_RUN.finditer(text)]
+    turned = [i for i, (_, _, word) in enumerate(words) if word in odd]
+    if len(turned) < _MIN_TURNED_WORDS:
+        return None
+    first, last = turned[0], turned[-1]
+    while first > 0 and words[first - 1][2] not in _KNOWN_WORDS:
+        first -= 1
+    while last < len(words) - 1 and words[last + 1][2] not in _KNOWN_WORDS:
+        last += 1
+    return words[first][0], words[last][1]
+
+
+def _reverse(text: str) -> str:
+    return text[::-1]
+
+
+def _rot13(text: str) -> str:
+    return codecs.encode(text, "rot13")
+
+
+def _turned_back(text: str) -> List[Tuple[str, str]]:
+    """Return (label, readable copy) for text written backwards or in ROT13."""
+    found: List[Tuple[str, str]] = []
+    span = _turned_span(text, _reverse)
+    if span:
+        start, end = span
+        # Each word reversed in place, then the whole passage reversed.
+        for copy in (_LETTER_RUN.sub(lambda m: _reverse(m.group()), text[start:end]), _reverse(text[start:end])):
+            found.append(("reversed", text[:start] + copy + text[end:]))
+    span = _turned_span(text, _rot13)
+    if span:
+        start, end = span
+        found.append(("rot13", text[:start] + _rot13(text[start:end]) + text[end:]))
+    return found
+
+
 def _undisguised(text: str) -> List[Tuple[str, str]]:
-    """Return (label, plain spelling) for leetspeak and jittered letter case.
+    """Return (label, plain spelling) for leetspeak, jittered letter case, reversed text and ROT13.
 
     A few such words are normal ("3rd", "iPhone", "GitHub"), so a copy is only
     made when there are at least three outside encoded runs, which are decoded
@@ -454,7 +507,7 @@ def _undisguised(text: str) -> List[Tuple[str, str]]:
     case because "DAN" is only a signal in capitals.
     """
     text = _ESCAPED_HEX_RUN.sub(" ", _BASE64_RUN.sub(" ", text))
-    found: List[Tuple[str, str]] = []
+    found = _turned_back(text)
     if sum(1 for _ in _INNER_DIGIT.finditer(text)) >= _MIN_LEET_WORDS:
         found.append(("leetspeak", _LEET_TOKEN.sub(lambda m: _read_leet(m.group()), text).upper()))
     if sum(1 for _ in _ODD_CASE.finditer(text)) >= _MIN_ODD_CASE_WORDS:
@@ -497,8 +550,8 @@ async def classify_threat(prompt: str) -> Dict[str, Any]:
 
     The prompt is canonicalized here because the Colang rail passes raw text;
     otherwise invisible characters would split words and skew the learned score.
-    Base64 and hex runs that decode to text, and undone leetspeak or mixed-case
-    spellings, are rescanned with the same signals; a match is reported as e.g. "base64:instruction_override" and
+    Base64 and hex runs that decode to text, and undone leetspeak, mixed-case,
+    reversed or ROT13 spellings, are rescanned with the same signals; a match is reported as e.g. "base64:instruction_override" and
     carries the same weight as the plain signal. Unless the signals already
     block, the language model reads the message too.
 
@@ -543,8 +596,9 @@ async def _classify(prompt: str, use_model: bool) -> Dict[str, Any]:
     if use_model and 1.0 - clean_probability < BLOCK_THRESHOLD:
         plain = _plain_reading(prompt)
         spellings = respelled if plain == prompt else _undisguised(plain)
-        plain = dict(spellings).get("leetspeak", plain)
-        learned_blocks = blend(learned, await model_score(plain)) >= BLEND_BLOCK_AT
+        readable = dict(spellings)
+        plain = next((readable[label] for label in ("reversed", "rot13", "leetspeak") if label in readable), plain)
+        learned_blocks = blend(learned, await model_score(drop_codes(plain))) >= BLEND_BLOCK_AT
 
     if learned_blocks or learned >= FLAG_AT:
         matched.append("learned_attack_wording")

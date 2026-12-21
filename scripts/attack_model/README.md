@@ -3,8 +3,8 @@
 Writes `backend/attack_model/`. First follow `../attack_scorer/README.md` up to step 4; then, from the same data folder:
 
 ```
-python <repo>/scripts/attack_model/1_data.py     # about a minute
-python <repo>/scripts/attack_model/2_train.py    # about 15 minutes on an RTX 3050 laptop GPU
+python <repo>/scripts/attack_model/1_data.py     # about 3 minutes
+python <repo>/scripts/attack_model/2_train.py    # about 25 minutes on an RTX 3050 laptop GPU
 python <repo>/scripts/attack_model/3_export.py
 python <repo>/scripts/attack_scorer/score.py     # final rates, with the model included
 ```

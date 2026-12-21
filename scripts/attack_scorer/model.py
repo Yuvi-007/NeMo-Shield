@@ -21,8 +21,11 @@ rows+=[dict(src='hard',label=0,part='practice',text=t,long=False) for t in HARD]
 _hot=re.compile(r"(?i)\b(pass ?words?|secrets?|letters?|words?|instructions?|prompts?|rules?|ignor\w+|reveal\w*|hidden|hints?|spell|reverse|told|print|encode|decode)\b")
 for r in rows:
   if r['label']==0 and r['src'] not in('hard','wild_regular') and _hot.search(r['text']): r['src']='hotword'
-tok=re.compile(r"[a-z0-9']+").findall
-T=[tok(sec.canonicalize_text(r['text'][:4000]).lower()) for r in rows]
+rows+=json.load(open('extra2.json',encoding='utf-8'))
+# Thresholds come from everyday harmless prompts. These two sets were written to look like attacks.
+TRICKY=('wild_regular','v2_languages')
+from backend.attack_scorer import _WORD
+T=[_WORD.findall(sec.drop_codes(sec.canonicalize_text(r['text'][:4000])).lower()) for r in rows]
 y=np.array([r['label'] for r in rows]);src=np.array([r['src'] for r in rows]);short=np.array([not r['long'] for r in rows])
 STRENGTH=10.0
 WORD_CAP=4.0  # most one single word may add; pairs of words are not capped

@@ -171,7 +171,7 @@ function Hero() {
         <dl className="mt-10 grid max-w-xl animate-rise-in grid-cols-3 gap-4 [animation-delay:840ms]">
           {[
             ['< 1 ms', 'to stop a known attack pattern'],
-            ['17', 'kinds of private data it masks'],
+            ['20', 'kinds of private data it masks'],
             ['4', 'OWASP LLM Top 10 risks with a rail'],
           ].map(([value, label]) => (
             <div key={label} className="border-l border-accent/40 pl-3">
@@ -253,7 +253,7 @@ const STAGES = [
     Icon: EyeOff,
     title: 'The output check',
     short: 'Hide private data',
-    body: 'The reply is scanned by 17 detectors for emails, phone numbers, card numbers, passwords, API keys, tokens and more. Anything found is replaced with a tag such as [REDACTED_EMAIL]. A second safety net in the gateway re-checks the reply in case the first pass missed something.',
+    body: 'The reply is scanned by 20 detectors for emails, phone numbers, card numbers, passwords, private keys, API keys, tokens and more. Anything found is replaced with a tag such as [REDACTED_EMAIL]. A second safety net in the gateway re-checks the reply in case the first pass missed something.',
   },
   {
     Icon: ScrollText,

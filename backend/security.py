@@ -147,13 +147,15 @@ def hash_client_ip(ip: str) -> str:
 
 # Shipped as a default in earlier versions, so treat it as public and never accept it.
 LEGACY_DEFAULT_ADMIN_KEY = "dev-admin-secret-key"
+# Shorter keys can be guessed. The documented command generates 43 characters.
+MIN_ADMIN_KEY_LENGTH = 24
 ADMIN_DISABLED_DETAIL = "Admin API disabled: ADMIN_API_KEY is not configured"
 
 
 def configured_admin_key() -> Optional[str]:
-    """Return the admin key, or None if it is unset, blank, or the legacy default."""
+    """Return the admin key, or None if it is unset, too short, or the legacy default."""
     key = (os.getenv("ADMIN_API_KEY") or "").strip()
-    if not key or key == LEGACY_DEFAULT_ADMIN_KEY:
+    if len(key) < MIN_ADMIN_KEY_LENGTH or key == LEGACY_DEFAULT_ADMIN_KEY:
         return None
     return key
 

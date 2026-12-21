@@ -20,10 +20,10 @@ const FILES = [
     id: 'output',
     name: 'output_rails.co',
     summary:
-      'Runs after the model. 17 detectors, one per masker rule, catch API keys, tokens, passwords, connection strings, cards, phones, SSNs, and emails before the reply is sent.',
+      'Runs after the model. 20 detectors, one per masker rule, catch private keys, API keys, tokens, passwords, connection strings, cards, phones, SSNs, and emails before the reply is sent.',
     plain: [
       'Reads the AI’s reply before anyone else does.',
-      'Checks it with 17 detectors: emails, phone numbers, card numbers, ID numbers, passwords, API keys, tokens and database connection strings.',
+      'Checks it with 20 detectors: emails, phone numbers, card numbers, ID numbers, passwords, private keys, API keys, tokens and database connection strings.',
       'Replaces anything it finds with a tag such as [REDACTED_EMAIL], so the meaning survives but the secret does not.',
       'The gateway then checks the reply a second time as a safety net.',
     ],

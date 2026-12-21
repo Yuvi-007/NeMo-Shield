@@ -360,7 +360,7 @@ def test_admin_routes_fail_closed_when_key_unset(client, monkeypatch, path):
         assert response.json() == {"detail": "Admin API disabled: ADMIN_API_KEY is not configured"}
 
 
-@pytest.mark.parametrize("configured", ["", "   ", LEGACY_DEFAULT_KEY])
+@pytest.mark.parametrize("configured", ["", "   ", LEGACY_DEFAULT_KEY, "x" * 23])
 def test_admin_routes_reject_empty_or_legacy_default_key(client, monkeypatch, configured):
     monkeypatch.setenv("ADMIN_API_KEY", configured)
     response = client.get("/api/v1/telemetry", headers={"X-Admin-Key": configured})
@@ -687,6 +687,17 @@ def test_glued_pii_from_llm_is_redacted_end_to_end(client, monkeypatch):
     assert GLUED_KEY not in body["reply"]
 
 
+def test_private_key_from_llm_is_redacted_end_to_end(client, monkeypatch):
+    from mock_llm import MockLLM
+
+    reply = f"Use this:\n{_private_key('RSA ')}\nStripe: {STRIPE_KEY}, Slack: {SLACK_TOKEN}"
+    monkeypatch.setattr(MockLLM, "_reply", lambda self, prompt: reply)
+    body = client.post("/api/v1/guard/chat", json={"prompt": "Summarize the CAP theorem"}).json()
+    assert body["verdict"] == "OUTPUT_ALTERED"
+    assert body["rail_path"] == "COLANG_OUTPUT"
+    assert body["reply"] == "Use this:\n[REDACTED_KEY]\nStripe: [REDACTED_KEY], Slack: [REDACTED_KEY]"
+
+
 def test_gateway_masks_reply_even_if_output_rail_misses(client, monkeypatch):
     """Defense in depth: the gateway re-masks whatever the rails return."""
     from backend import routes
@@ -739,6 +750,12 @@ REDOS_INPUTS = {
     "repeated scheme": "a://" * (REDOS_N // 4),
     "URI user, no @": "a://b:" + "c" * REDOS_N,
     "repeated amex prefix": "3782 " * (REDOS_N // 5),
+    "repeated BEGIN, no key": "-----BEGIN PRIVATE KEY-----" * (REDOS_N // 27),
+    "BEGIN, short runs": ("-----BEGIN PRIVATE KEY-----" + ("a" * 39 + " ") * 8) * (REDOS_N // 347),
+    "BEGIN never closed": "-----BEGIN PRIVATE KEY-----" + "a" * REDOS_N,
+    "repeated -----BEGIN": "-----BEGIN " * (REDOS_N // 11),
+    "repeated sk_live_": "sk_live_" * (REDOS_N // 8),
+    "repeated xoxb-": "xoxb-" * (REDOS_N // 5),
 }
 
 
@@ -1188,9 +1205,41 @@ AWS_KEY = "AKIAIOSFODNN7EXAMPLE"
 GITHUB_TOKEN = "ghp_" + "a1B2c3D4e5" * 3 + "f6G7h8"  # 36 chars after the prefix
 GOOGLE_KEY = "AIzaSyA-abcdefghijklmnopqrstuvwxyz12345"  # 35 chars after AIza
 NVIDIA_KEY = "nvapi-" + "Zx9_" * 10
+# Joined from parts so secret scanners do not mistake these fakes for real keys.
+STRIPE_KEY = "sk_" + "live_" + "a1B2c3D4" * 3
+SLACK_TOKEN = "xo" + "xb-123456789012-123456789012-" + "a1B2c3D4" * 3
+KEY_BODY = "\n".join(["MIIEfakefakefake" * 4] * 3)
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLXZhbHVl"
 
+
+def _private_key(kind="", block=""):
+    return f"-----BEGIN {kind}PRIVATE KEY{block}-----\n{KEY_BODY}\n-----END {kind}PRIVATE KEY{block}-----"
+
+
 MASKING_CASES = [
+    pytest.param(f"key:\n{_private_key()}\nkeep it safe", "key:\n[REDACTED_KEY]\nkeep it safe", id="PEM private key"),
+    pytest.param(_private_key("RSA "), "[REDACTED_KEY]", id="RSA private key"),
+    pytest.param(_private_key("OPENSSH "), "[REDACTED_KEY]", id="OpenSSH private key"),
+    pytest.param(_private_key("PGP ", " BLOCK"), "[REDACTED_KEY]", id="PGP private key"),
+    pytest.param(
+        _private_key("RSA ").replace("-----\n", "-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0A1B\n\n", 1),
+        "[REDACTED_KEY]",
+        id="encrypted PEM with headers",
+    ),
+    pytest.param(
+        '{"private_key": "' + _private_key().replace("\n", "\\n") + '", "id": 7}',
+        '{"private_key": "[REDACTED_KEY]", "id": 7}',
+        id="private key in service-account JSON",
+    ),
+    pytest.param(
+        f"{_private_key()} and {_private_key('EC ')}", "[REDACTED_KEY] and [REDACTED_KEY]", id="two private keys"
+    ),
+    pytest.param(f"-----BEGIN PRIVATE KEY-----\n{KEY_BODY}", "[REDACTED_KEY]", id="private key cut off"),
+    pytest.param(f"STRIPE_KEY={STRIPE_KEY}", "STRIPE_KEY=[REDACTED_KEY]", id="Stripe secret key"),
+    pytest.param("rk_" + "test_" + "Z9y8" * 6, "[REDACTED_KEY]", id="Stripe restricted key"),
+    pytest.param("whsec_" + "Z9y8" * 8, "[REDACTED_KEY]", id="Stripe webhook secret"),
+    pytest.param(f"slack {SLACK_TOKEN} ok", "slack [REDACTED_KEY] ok", id="Slack bot token"),
+    pytest.param("xapp-" + "1-A0123-456-" + "ab12" * 6, "[REDACTED_KEY]", id="Slack app token"),
     pytest.param(f"aws {AWS_KEY} end", "aws [REDACTED_KEY] end", id="AWS access key"),
     pytest.param("temp ASIAY34FZKBOKMUTVV7A", "temp [REDACTED_KEY]", id="AWS session key"),
     pytest.param(f"token {GITHUB_TOKEN}", "token [REDACTED_KEY]", id="GitHub ghp_"),
@@ -1248,6 +1297,10 @@ def test_widened_masker_redacts_each_entity_type(text, expected):
         "AKIA is the prefix AWS uses",
         "visit https://example.com/docs",
         "the eyJ prefix marks base64 JSON",
+        "A PEM file starts with -----BEGIN PRIVATE KEY----- and ends with -----END PRIVATE KEY-----.",
+        "-----BEGIN PUBLIC KEY-----\n" + "MIIBfakefakefake" * 4 + "\n-----END PUBLIC KEY-----",
+        "Stripe live keys start with sk_live_ and Slack bot tokens with xoxb-",
+        "rename task_test_result_for_the_first_module",
     ],
 )
 def test_widened_masker_leaves_ordinary_text_alone(text):
@@ -1782,6 +1835,34 @@ def test_audit_retention_days_parsing(monkeypatch, value, days):
     else:
         monkeypatch.setenv("AUDIT_RETENTION_DAYS", value)
     assert audit_retention_seconds() == days * 86400
+
+
+def test_memory_store_keeps_only_the_newest_records(monkeypatch):
+    """Without MongoDB, a flood of prompts must not grow memory without limit."""
+    from backend.database import AuditStore
+
+    monkeypatch.setattr("backend.database.MAX_MEMORY_RECORDS", 3)
+    store = AuditStore()
+
+    async def flood():
+        for i in range(10):
+            await store.insert_audit_log({"timestamp": f"2026-01-01T00:00:0{i}", "verdict": "ALLOWED", "n": i})
+        return await store.find_audit_logs()
+
+    assert [r["n"] for r in asyncio.run(flood())] == [9, 8, 7]
+
+
+@pytest.mark.parametrize(("header", "expected"), [("9.9.9.9", "OK"), ("9.9.9.9, 1.1.1.1, 10.0.0.1", "MISMATCH")])
+def test_proxy_count_is_reported_once_without_addresses(client, monkeypatch, capsys, header, expected):
+    monkeypatch.setenv("BEHIND_TRUSTED_PROXY", "1")
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "1")
+    monkeypatch.setattr("backend.routes._proxy_count_reported", False)
+    for _ in range(2):
+        client.post("/api/v1/guard/chat", json={"prompt": "hello"}, headers={"X-Forwarded-For": header})
+    out = capsys.readouterr().out
+    assert out.count("Proxy check:") == 1
+    assert expected in out
+    assert "9.9.9.9" not in out and "10.0.0.1" not in out
 
 
 def test_memory_store_drops_records_past_retention(monkeypatch):
@@ -2443,6 +2524,33 @@ def test_console_owasp_coverage_matches_readme():
     covered = set(re.findall(r"id: '(LLM\d\d)',[^}]*covered: true", console))
     assert documented == {"LLM01", "LLM02", "LLM07", "LLM10"}
     assert covered == documented
+
+
+def test_site_sends_browser_protection_headers():
+    """The site keeps the admin key in sessionStorage, so scripts are locked down."""
+    import base64
+    import hashlib
+    import json
+
+    frontend = Path(__file__).resolve().parent.parent / "frontend"
+    config = json.loads(frontend.joinpath("vercel.json").read_text(encoding="utf-8"))
+    rule = next(r for r in config["headers"] if r["source"] == "/(.*)")
+    headers = {h["key"]: h["value"] for h in rule["headers"]}
+    assert headers["X-Frame-Options"] == "DENY"
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert headers["Referrer-Policy"] == "no-referrer"
+
+    policy = dict(part.strip().split(" ", 1) for part in headers["Content-Security-Policy"].split(";"))
+    assert policy["frame-ancestors"] == policy["object-src"] == "'none'"
+    assert "unsafe" not in headers["Content-Security-Policy"]
+    # The one inline script (the theme switch) is allowed by hash. read_text()
+    # turns CRLF into LF, which is also what browsers hash.
+    html = frontend.joinpath("index.html").read_text(encoding="utf-8")
+    hashes = [
+        "'sha256-" + base64.b64encode(hashlib.sha256(script.encode()).digest()).decode() + "'"
+        for script in re.findall(r"<script>(.*?)</script>", html, re.S)
+    ]
+    assert policy["script-src"].split() == ["'self'", *hashes]
 
 
 def _requirements():

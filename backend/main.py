@@ -114,7 +114,7 @@ async def lifespan(app: FastAPI):
     get_rails()
     if configured_admin_key() is None:
         print(
-            "[NeMo-Shield] WARNING: ADMIN_API_KEY is unset or uses the legacy default; "
+            "[NeMo-Shield] WARNING: ADMIN_API_KEY is unset, under 24 characters or the legacy default; "
             "/telemetry and /audit/logs will return 503.",
             flush=True,
         )

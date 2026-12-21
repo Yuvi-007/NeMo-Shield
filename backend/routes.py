@@ -114,6 +114,28 @@ def trusted_proxy_hops() -> int:
     return hops if hops >= 1 else 1
 
 
+_proxy_count_reported = False
+
+
+def _report_proxy_count(entries: int, hops: int) -> None:
+    """Print once how many X-Forwarded-For entries arrive, so TRUSTED_PROXY_HOPS can be checked.
+
+    A visitor who sends no such header of their own arrives with exactly as many
+    entries as there are proxies. Too low a setting makes all visitors share one
+    address (and one admin lockout); too high lets them fake theirs. No address
+    is printed.
+    """
+    global _proxy_count_reported
+    if _proxy_count_reported:
+        return
+    _proxy_count_reported = True
+    note = "OK" if entries == hops else "MISMATCH: compare with a request from your own browser, then fix the setting"
+    print(
+        f"[NeMo-Shield] Proxy check: {entries} X-Forwarded-For entries, TRUSTED_PROXY_HOPS={hops} ({note}).",
+        flush=True,
+    )
+
+
 def get_client_ip(request: Request) -> str:
     """Resolve the client IP, trusting X-Forwarded-For only behind our own proxies.
 
@@ -126,6 +148,7 @@ def get_client_ip(request: Request) -> str:
         return peer
     entries = [e.strip() for e in request.headers.get("x-forwarded-for", "").split(",") if e.strip()]
     hops = trusted_proxy_hops()
+    _report_proxy_count(len(entries), hops)
     if len(entries) < hops:
         return peer
     return entries[-hops]

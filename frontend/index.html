@@ -9,6 +9,7 @@
     <script>
       // Apply the theme before first paint to avoid a light/dark flash.
       // Mirrors src/theme.js; keep the storage key and logic in sync.
+      // vercel.json allows this script by its hash: a test fails if the two differ.
       ;(function () {
         var pref = 'system'
         try {

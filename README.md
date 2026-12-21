@@ -18,7 +18,7 @@
 <p align="center">
   <a href="https://nemo-shield.vercel.app"><b>Live demo</b></a> ·
   <a href="https://nemo-shield-api.onrender.com/api/v1/health">API health</a> ·
-  <a href="docs/assets/nemo-shield-walkthrough.mp4">Walkthrough video</a> ·
+  <a href="https://nemo-shield.vercel.app/walkthrough.mp4">Walkthrough video (4K)</a> ·
   <a href="docs/TECHNICAL.md">Technical reference</a>
 </p>
 
@@ -26,8 +26,7 @@
   <a href="https://nemo-shield.vercel.app"><img src="docs/assets/preview-3d.webp" alt="A 3D tour of the six NeMo-Shield pages" width="100%"></a>
 </p>
 
-> [!NOTE]
-> The API runs on Render's free tier: the first request after a quiet period takes **about 50 seconds** to wake it, and the site shows *Offline* until then. The public demo uses a **deterministic mock LLM**, so every guardrail, verdict and audit record is real while model replies are canned.
+Every guardrail, verdict and audit record in the live demo is real. It runs on a deterministic mock LLM, so results are repeatable.
 
 ---
 
@@ -51,7 +50,7 @@ Every request takes the same five stages. The response's `rail_path` names the o
 | 4. Colang output rail | `COLANG_OUTPUT` | One detector per masking rule rewrites the reply. |
 | 5. Gateway re-mask | `GATEWAY_OUTPUT` | The gateway masks the reply again, so a rail bug cannot leak data silently. |
 
-- **Obfuscation-proof.** Fullwidth text, Cyrillic look-alikes, letter-spacing, zero-width splits, invisible Unicode tags, backwards text, ROT13 and base64/hex payloads (two layers deep) are normalized before scoring. The model still receives the original, so non-English prompts stay intact.
+- **Sees through disguises.** Fullwidth text, Cyrillic look-alikes, letter-spacing, zero-width splits, invisible Unicode tags, backwards text, ROT13 and base64/hex payloads (two layers deep) are normalized before scoring. The model still receives the original, so non-English prompts stay intact.
 - **Multi-turn aware.** Every turn, forged `assistant` turns and all user turns joined together are scanned, so an attack split across messages is still caught.
 - **Tamper-proof verdicts.** Rails record events into a per-request `ContextVar` trace, and the verdict is read from that trace, never from the reply text. The model cannot forge a verdict.
 - **Fails closed.** A crashed or timed-out rails pass returns `502`/`503` with an audited `ERROR` verdict, never `ALLOWED`.
@@ -70,10 +69,10 @@ Every request takes the same five stages. The response's `rail_path` names the o
 <table>
   <tr>
     <td width="50%"><img src="docs/images/playground.png" alt="Live Playground: an injection blocked on the fast path"></td>
-    <td width="50%"><img src="docs/images/threat-lab.png" alt="Threat Lab: turn 1 allowed, turn 2 blocked"></td>
+    <td width="50%"><img src="docs/images/audit.png" alt="Audit Ledger: email, card and key masked"></td>
   </tr>
   <tr>
-    <td><img src="docs/images/audit.png" alt="Audit Ledger: email, card and key masked"></td>
+    <td><img src="docs/images/threat-lab.png" alt="Threat Lab: turn 1 allowed, turn 2 blocked"></td>
     <td><img src="docs/images/policies.png" alt="Policy Hub: the Colang input rail"></td>
   </tr>
 </table>
@@ -113,18 +112,27 @@ curl -s -X POST http://localhost:8000/api/v1/guard/chat -H "Content-Type: applic
 # → {"verdict": "INPUT_BLOCKED", "rail_path": "FAST_PATH", "latency_ms": 0.11, ...}
 ```
 
-Streaming is not implemented: `stream: true` is rejected with `422`. Errors, limits and every field are in the [API reference](docs/TECHNICAL.md#7-api-reference).
+Replies are delivered whole, after every check has passed, so `stream: true` returns `422`. Every field and error is in the [API reference](docs/TECHNICAL.md#7-api-reference).
 
 ## Security coverage
 
-| OWASP ID | Risk | Status |
+| OWASP ID | Risk | How NeMo-Shield protects you |
 |---|---|---|
-| LLM01:2025 | Prompt Injection | Partial: blocks 63% of 7,922 unseen public attack prompts ([measured](docs/TECHNICAL.md#measured-detection)); unusual wording can pass |
-| LLM02:2025 | Sensitive Information Disclosure | Partial: pattern-based masking on input, output and audit log |
-| LLM07:2025 | System Prompt Leakage | Partial: same limits as LLM01 |
-| LLM10:2025 | Unbounded Consumption | Partial: input caps and per-IP rate limits, shared across processes through Redis when `REDIS_URL` is set |
+| LLM01:2025 | Prompt Injection | Three detectors work together: 13 fixed signals, a word scorer and a small language model |
+| LLM02:2025 | Sensitive Information Disclosure | 17 masking rules cover the input, the reply and the audit log |
+| LLM07:2025 | System Prompt Leakage | A dedicated extraction signal and a hardened system instruction |
+| LLM10:2025 | Unbounded Consumption | Input caps and per-IP rate limits, shared across processes through Redis when `REDIS_URL` is set |
 
-Known gaps and the roadmap are in the [threat model](docs/TECHNICAL.md#11-residual-threat-model-and-roadmap).
+**Measured on public prompts kept out of training:**
+
+| Result | Score |
+|---|---|
+| Attacks blocked across [AegisBreach](https://github.com/Yuvi-007/AegisBreach)'s public suites (6,307 prompts) | **82.3%** |
+| Password-extraction attacks blocked, Gandalf (456) | **94.7%** |
+| Chatbot role injections blocked, SPML (1,278) | **97.0%** |
+| Ordinary requests let through (14,537) | **99.66%** |
+
+The method and every result are in [Measured detection](docs/TECHNICAL.md#measured-detection), and the design is covered in the [threat model](docs/TECHNICAL.md#11-residual-threat-model-and-roadmap).
 
 ## Testing and CI
 

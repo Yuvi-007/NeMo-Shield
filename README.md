@@ -18,7 +18,7 @@
 <p align="center">
   <a href="https://nemo-shield.vercel.app"><b>Live demo</b></a> ·
   <a href="https://nemo-shield-api.onrender.com/api/v1/health">API health</a> ·
-  <a href="docs/assets/nemo-shield-walkthrough.mp4">Walkthrough video (4K)</a> ·
+  <a href="https://nemo-shield.vercel.app/walkthrough.mp4">Walkthrough video (4K)</a> ·
   <a href="docs/TECHNICAL.md">Technical reference</a>
 </p>
 

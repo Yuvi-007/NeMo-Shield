@@ -515,7 +515,7 @@ NeMo-Shield/
 ├── test_rails.py        # end-to-end Colang rail report
 ├── mock_llm.py          # deterministic offline LLM
 ├── docs/
-│   ├── assets/          # walkthrough video and poster
+│   ├── assets/          # README banner and animated 3D preview
 │   └── images/          # README screenshots
 ├── render.yaml          # Render blueprint
 └── .github/workflows/ci.yml

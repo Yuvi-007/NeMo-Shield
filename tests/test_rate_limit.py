@@ -133,6 +133,25 @@ async def _connected() -> None:
 
 
 @needs_redis
+def test_session_advisory_shared_between_workers():
+    from backend.session_risk import SessionRisk
+
+    async def run():
+        await _connected()
+        try:
+            session = _name()
+            first, second = SessionRisk(), SessionRisk()
+            assert not await first.observe_shared(CLIENT, session, 0.6)
+            assert await second.observe_shared(CLIENT, session, 0.6)
+            assert not await second.observe_shared(OTHER_CLIENT, session, 0.6)
+            assert not await second.observe_shared(CLIENT, None, 0.8)
+        finally:
+            await rate_limit.close()
+
+    asyncio.run(run())
+
+
+@needs_redis
 def test_two_processes_share_one_budget():
     name = _name()
 

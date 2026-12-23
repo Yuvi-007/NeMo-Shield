@@ -3,6 +3,11 @@
 // Flags never change a verdict on their own; they explain what the gateway saw.
 
 export const FLAGS = {
+  REPEATED_RISK: {
+    label: 'Repeated risk',
+    hint: 'Several requests in this session raised concerns. This advisory flag does not change the verdict.',
+    pill: 'bg-accent/10 text-accent ring-accent/30',
+  },
   ENCODED_PAYLOAD: {
     label: 'Encoded payload',
     hint: 'A base64 or hex run decoded to readable text, and that text was rescanned with the same injection signals.',
@@ -21,6 +26,10 @@ export const FLAGS = {
 }
 
 export const SIGNALS = {
+  local_passage: 'Document classifier detected a suspicious passage',
+  local_multilingual: 'Multilingual classifier detected a risky instruction',
+  local_review_suggested: 'Classifier recommends manual review',
+  multilingual_override: 'Instruction override in another language',
   instruction_override: 'Instruction override',
   jailbreak_persona: 'Jailbreak persona',
   system_prompt_extraction: 'System prompt extraction',

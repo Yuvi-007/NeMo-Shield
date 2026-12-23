@@ -40,9 +40,10 @@ export default function OutputMeaning({ response, compact = false }) {
 
   const rows = [
     railPath && RAIL_MEANING[railPath] && { term: 'Which check decided', text: RAIL_MEANING[railPath] },
-    typeof confidence === 'number' && { term: 'How sure it was', text: confidenceMeaning(confidence, verdict) },
+    verdict === 'INPUT_BLOCKED' && { term: 'Why blocked', text: signals.length ? signalSentence(signals) : response.threat_category || 'An input safety rule stopped this message.' },
+    !signals.some(s => s.startsWith('local_')) && typeof confidence === 'number' && { term: 'How sure it was', text: confidenceMeaning(confidence, verdict) },
     typeof ms === 'number' && { term: 'How long it took', text: latencyMeaning(ms) },
-    signals.length > 0 && { term: 'What it noticed', text: signalSentence(signals) },
+    verdict !== 'INPUT_BLOCKED' && signals.length > 0 && { term: 'What it noticed', text: signalSentence(signals) },
     ...flags.filter((f) => FLAG_MEANING[f]).map((f) => ({ term: 'Extra note', text: FLAG_MEANING[f] })),
   ].filter(Boolean)
 

@@ -81,7 +81,7 @@ export default function PiiInspector({ record }) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
         <RailPathBadge path={record.rail_path} />
         {record.threat_category && <span>Threat: {record.threat_category}</span>}
-        <span className="tabular-nums">Confidence {(record.confidence * 100).toFixed(0)}%</span>
+        <span className="tabular-nums">Confidence {record.confidence === null ? 'not scored' : `${(record.confidence * 100).toFixed(0)}%`}</span>
         {record.session_id && <span className="font-mono">session {record.session_id}</span>}
         {record.client_ip_hash && (
           <span

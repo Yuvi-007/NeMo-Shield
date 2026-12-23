@@ -1,0 +1,14 @@
+{
+  "model.safetensors": "eaa086f0ffee582aeb45b36e34cdd1fe2d6de2bef61f8a559a1bbc9bd955917b",
+  "tuned.safetensors": "3598e0239e5c3710decb249a321e8e77ba2a071fb39254b1f40bd289c67c539b",
+  "training.json": "5fa6f3667d2a9a6aeff23eef188287ba4b8804f0e9b04bfdb8dccb35b316bd1e",
+  "config.json": "6300193cb75e01cf80c96decef7187dfb33094d97cc1490b7ead6ff134476e4e",
+  "linear.npz": "39547e5be87e7f90a80e3970637f03e6adf21218e7fa2129a62f77f3ba0996d2",
+  "vocab.json": "a8a0b639bd849f2d116a66f1f47c302d8b578f46809d5c1f94350cbdd128558f",
+  "train.json": "badea505b7308d4200a294ffea7ef92d6f995775d9fbc679da3d4bc5e6c87955",
+  "clean/train.npz": "b45f6cbf212ea412e8d1bc9a3a35046d93fc95a9581f8fdee582263384e25511",
+  "clean/consensus.npz": "1ae838870681ffbb6809f01c020270b16fa03345fec80b722e1089eabba1499d",
+  "clean/technical.npz": "d707e1e342f1e3528249b7bb24900c27a1b892403a35c0399f3d82ceac32b7f9",
+  "recheck/support.npz": "3ce687b3e79419ed3dcb933c0046a556bdea9e0d8126ce22fbe567d11c2e5366",
+  "passage/weights.npy": "dee39cb4f5753b2f3d3cb6b9b2e839462c8387b0772d7d37ec01f6a93f2b6c26"
+}

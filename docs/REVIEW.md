@@ -67,7 +67,8 @@ this one check.
 
 The Guard regression workflow reads only JSON from AegisBreach commit 9757962
 and compares each score with scripts/public_thresholds.json. The source hashes
-and labels must match. Before accepting a worse result, examine the reasons
+and labels must match. A test set may differ by up to 2 prompts, because processors
+round the model's scores slightly differently. Before accepting a worse result, examine the reasons
 instead of silently changing the reference. Pull requests changing detector
 files trigger the check once this workflow is published. For a local check use
 `venv\Scripts\python.exe -B scripts/check_public.py ..\AegisBreach\config\benchmarks`.

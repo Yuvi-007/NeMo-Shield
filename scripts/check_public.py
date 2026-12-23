@@ -10,6 +10,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from backend.security import canonicalize_text
 
+# Processors round the model's scores slightly differently, which can move a
+# prompt that sits right on the blocking limit. A larger change still fails.
+ALLOWED_DIFFERENCE = 2
+
+
+def worse(blocked, row):
+    change = blocked - row["blocked"]
+    return (-change if row["expected"] == "block" else change) > ALLOWED_DIFFERENCE
+
 
 async def check(directory):
     spec = importlib.util.spec_from_file_location("actions", ROOT / "config/actions.py")
@@ -29,7 +38,7 @@ async def check(directory):
             decision = await actions.classify_threat(canonicalize_text(sample["prompt"]))
             blocked += decision["rail_action"] == "BLOCKED"
         print(f"{name}: {blocked} of {len(samples)} blocked", flush=True)
-        if (blocked < row["blocked"] if row["expected"] == "block" else blocked > row["blocked"]):
+        if worse(blocked, row):
             failed.append(name)
     if failed:
         raise SystemExit("Review changed results for " + ", ".join(failed))

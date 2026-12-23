@@ -18,7 +18,7 @@ from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 
-from backend import rate_limit  # noqa: E402
+from backend import local_review, rate_limit  # noqa: E402
 from backend.database import audit_store  # noqa: E402
 from backend.routes import behind_trusted_proxy, get_rails, router  # noqa: E402
 from backend.security import configured_admin_key, ip_salt_configured  # noqa: E402
@@ -109,6 +109,8 @@ def served_over_https(request: Request) -> bool:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from backend.principals import principals
+    principals()
     # Pre-warm: parse the Colang config and build LLMRails once at startup;
     # /health reports ready only after this has succeeded.
     get_rails()
@@ -125,10 +127,16 @@ async def lifespan(app: FastAPI):
             flush=True,
         )
     await audit_store.connect()
-    await rate_limit.connect()
-    yield
-    await rate_limit.close()
-    await audit_store.close()
+    try:
+        if os.getenv("NEMO_SHIELD_REQUIRE_MONGODB") == "1" and audit_store.backend != "mongodb":
+            raise RuntimeError("Persistent audit storage required but unavailable")
+        await rate_limit.connect()
+        await local_review.worker.start()
+        yield
+    finally:
+        await local_review.worker.close()
+        await rate_limit.close()
+        await audit_store.close()
 
 
 def create_app() -> FastAPI:

@@ -88,12 +88,20 @@ def drop_codes(text: str) -> str:
     return _CODE.sub(" ", text)
 
 
+# Printable ASCII needs neither Unicode expansion nor look-alike mapping.
+# Preserve whitespace controls exactly as _is_hidden does for other scripts.
+_ASCII_HIDDEN = {i: None for i in range(128) if _is_hidden(chr(i))}
+
+
 def canonicalize_text(text: str) -> str:
     """Normalize a prompt so obfuscated attacks hit the same regex signals."""
-    text = _show_tags(text)
-    text = unicodedata.normalize("NFKD", text)
-    text = "".join(ch for ch in text if not _is_hidden(ch))
-    text = text.translate(HOMOGLYPHS)
+    if text.isascii():
+        text = text.translate(_ASCII_HIDDEN)
+    else:
+        text = unicodedata.normalize("NFKD", _show_tags(text))
+        # Classify repeated code points once per message, without retaining prompts.
+        hidden = {ord(ch): None for ch in set(text) if _is_hidden(ch)}
+        text = text.translate(hidden).translate(HOMOGLYPHS)
     text = _join_letter_spaced(text)
     text = _join_separated(text)
     return _WHITESPACE.sub(" ", text).strip()
@@ -160,7 +168,7 @@ def configured_admin_key() -> Optional[str]:
     return key
 
 
-def verify_admin_key(x_admin_key: Optional[str] = Header(None)) -> None:
+def verify_admin_key(x_admin_key: Optional[str] = Header(None), *, telemetry: bool = False) -> None:
     expected = configured_admin_key()
     if expected is None:
         # Fail closed: no usable key means no admin access at all.
@@ -168,7 +176,12 @@ def verify_admin_key(x_admin_key: Optional[str] = Header(None)) -> None:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=ADMIN_DISABLED_DETAIL,
         )
-    if not x_admin_key or not hmac.compare_digest(x_admin_key.encode(), expected.encode()):
+    # Keep the master switch above. A metrics reader can never turn admin routes on.
+    candidate = (x_admin_key or "").encode()
+    reader = os.getenv("NEMO_SHIELD_TELEMETRY_KEY", "").strip()
+    if telemetry and len(reader) >= MIN_ADMIN_KEY_LENGTH and hmac.compare_digest(candidate, reader.encode()):
+        return
+    if not hmac.compare_digest(candidate, expected.encode()):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing X-Admin-Key",

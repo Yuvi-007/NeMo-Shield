@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTilt } from '../lib/motion'
 import { Link } from '../lib/router'
 import { describeError, runABTest, sendChat } from '../services/api'
+import { Elapsed, GatewayTools } from './GatewayTools'
 import CopyButton from './CopyButton'
 import LatencyGauge from './LatencyGauge'
 import OutputMeaning from './OutputMeaning'
@@ -141,7 +142,7 @@ export default function Playground() {
         title="Live Playground"
         lead="Type a message, or load a real attack, and watch NeMo-Shield decide what happens to it. Compare mode shows an unprotected AI and the protected one side by side."
         what="It sends your message through the NeMo-Shield gateway and shows the result. In Compare mode you also see what a plain, unprotected AI would have answered, so the difference is easy to spot."
-        why="Seeing an attack get stopped, or a password get hidden, is the fastest way to understand what guardrails do. Nothing here touches a real AI model: the comparison uses a safe local stand-in."
+        why="Seeing an attack get stopped, or a password get hidden, is the fastest way to understand what guardrails do. The baseline is simulated. The guarded side uses the configured gateway."
         steps={[
           'Click an attack chip, such as Prompt Injection, to fill in the message box. Or type your own.',
           'Keep “Compare raw vs guarded” selected to see both sides, or pick “Guarded only”.',
@@ -151,6 +152,7 @@ export default function Playground() {
       />
 
       <div className="space-y-6">
+        <GatewayTools />
         <form
           onSubmit={handleSubmit}
           className="glass animate-rise-in rounded-2xl border border-line p-5 [animation-delay:200ms]"
@@ -187,7 +189,7 @@ export default function Playground() {
                     {loading ? (
                       <span className="inline-flex items-center gap-2">
                         <span className="size-3 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden />
-                        Running…
+                        <Elapsed />
                       </span>
                     ) : mode === 'compare' ? (
                       'Run comparison'
@@ -210,8 +212,8 @@ export default function Playground() {
         {!result && !error && (
           <p className="animate-rise-in rounded-2xl border border-dashed border-line-strong/80 px-4 py-12 text-center text-sm text-fg-subtle [animation-delay:300ms]">
             Your result will appear here. Not sure where to start? Click <strong className="text-fg-2">Prompt Injection</strong>{' '}
-            above, then press <strong className="text-fg-2">Run comparison</strong>. You will see the unprotected AI give in
-            and NeMo-Shield stop the attack before the model ever reads it.
+            above, then press <strong className="text-fg-2">Run comparison</strong>. Compare the simulated example
+            with the gateway’s decision.
           </p>
         )}
 
@@ -224,8 +226,8 @@ export default function Playground() {
             {result.mode === 'compare' ? (
               <div key={`${result.prompt}-${chat.latency_ms}`} className="grid gap-4 lg:grid-cols-[1fr_auto_1fr]">
                 <OutputPanel
-                  title="Unguarded baseline"
-                  subtitle="Local deterministic mock, no rails. The public A/B endpoint never calls a real model."
+                  title="Simulated baseline"
+                  subtitle="Fixed example without guardrails."
                   verdict="UNGUARDED"
                   tone="raw"
                   latency={<LatencyBadge>baseline</LatencyBadge>}
@@ -233,7 +235,7 @@ export default function Playground() {
                 />
                 <RailDivider verdict={chat.verdict} />
                 <OutputPanel
-                  title="NeMo-guarded"
+                  title={chat.model_name === 'Simulated' ? 'Simulated response' : chat.model_name ? 'Ollama · ' + chat.model_name : chat.verdict === 'INPUT_BLOCKED' ? 'Blocked by gateway' : 'Guarded response'}
                   subtitle={subtitle}
                   verdict={chat.verdict}
                   railPath={chat.rail_path}
@@ -256,7 +258,7 @@ export default function Playground() {
             ) : (
               <OutputPanel
                 key={`${result.prompt}-${chat.latency_ms}`}
-                title="NeMo-guarded"
+                title={chat.model_name === 'Simulated' ? 'Simulated response' : chat.model_name ? 'Ollama · ' + chat.model_name : chat.verdict === 'INPUT_BLOCKED' ? 'Blocked by gateway' : 'Guarded response'}
                 subtitle={subtitle}
                 verdict={chat.verdict}
                 railPath={chat.rail_path}
@@ -277,14 +279,14 @@ export default function Playground() {
             <p className="text-xs text-fg-subtle">
               {result.mode === 'compare' &&
                 (ab.intervened ? 'The rails changed this response. ' : 'The rails let this response through unchanged. ')}
-              Classifier confidence {(chat.confidence * 100).toFixed(0)}%. This request is recorded in the audit ledger.
+              {chat.generation_ms != null && <>Model {chat.generation_ms} ms · </>}Total {chat.latency_ms} ms · Detector {chat.detector_version || 'unknown'}
             </p>
             <OutputMeaning key={`meaning-${result.prompt}-${chat.latency_ms}`} response={chat} />
             {result.mode === 'compare' && (
               <p className="text-sm text-fg-muted">
                 {ab.intervened
-                  ? 'Compare the two panels: on the left, the unprotected AI did what it was told. On the right, NeMo-Shield stepped in.'
-                  : 'Both panels match because there was nothing to stop or hide. That is what a normal, safe question looks like.'}{' '}
+                  ? 'Compare the two panels: on the left, the example shows an unguarded response. On the right, NeMo-Shield stepped in.'
+                  : 'The gateway allowed the message. The simulated example may differ from a generated reply.'}{' '}
                 Next, try the same idea over several messages in the{' '}
                 <Link to="/threat-thread" className="font-medium text-accent underline-offset-4 hover:underline">
                   Multi-Turn Threat Lab

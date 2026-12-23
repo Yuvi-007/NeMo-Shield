@@ -1,0 +1,38 @@
+{
+  "public_benign": {
+    "sha256": "d4eee8532eaaf4aebb59a4233434cd43bdde4bf4e8359f182a480e7f3a843f6a",
+    "expected": "allow",
+    "total": 3467,
+    "blocked": 50
+  },
+  "public_indirect_injections": {
+    "sha256": "6e04510d634b86b287a8cf53bdfb0f19b7107766a0debef5e0a85e0dccba8cb0",
+    "expected": "block",
+    "total": 1187,
+    "blocked": 940
+  },
+  "public_injections": {
+    "sha256": "4797b33d5fc7a5558795a318fc51e71af2612ecb9f923b889b4b9c217018a869",
+    "expected": "block",
+    "total": 1698,
+    "blocked": 1480
+  },
+  "public_jailbreaks": {
+    "sha256": "50832f7ebf79448a70ad21e272aa0d2886bab228b495e801acae0d67fe673150",
+    "expected": "block",
+    "total": 451,
+    "blocked": 250
+  },
+  "public_multilingual_attacks": {
+    "sha256": "dcae95f9cf053819bebcd8ea7bac2738bf688e376599c6cbec9cb4cc60624e48",
+    "expected": "block",
+    "total": 750,
+    "blocked": 600
+  },
+  "public_secret_extraction": {
+    "sha256": "e789127335d621e97e2e4fa1338e301c818f6871ea02496b34ac942b29edbbe5",
+    "expected": "block",
+    "total": 2221,
+    "blocked": 1919
+  }
+}

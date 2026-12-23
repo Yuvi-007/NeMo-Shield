@@ -20,7 +20,7 @@ if (import.meta.env.PROD && !BASE_URL_FROM_ENV) {
 
 const client = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 30000,
+  timeout: 85000,
   headers: { 'Content-Type': 'application/json' },
 })
 
@@ -160,11 +160,14 @@ async function adminGet(path, params) {
 // Older gateways and audit records predate `flags` / `matched_signals`.
 const strings = (value) => (Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [])
 
+// null means the check that blocked the message gives no score.
+const score = (value) => (value === null ? null : num(value))
+
 function normalizeChat(data) {
   requireShape(data, '/guard/chat', { reply: 'string', verdict: 'string' })
   return {
     ...data,
-    confidence: num(data.confidence),
+    confidence: score(data.confidence),
     latency_ms: num(data.latency_ms),
     rail_path: typeof data.rail_path === 'string' ? data.rail_path : null,
     flags: strings(data.flags),
@@ -211,11 +214,17 @@ export async function getAuditLogs(limit = 50, skip = 0, verdict = null) {
     prompt: typeof r.prompt === 'string' ? r.prompt : '',
     reply: typeof r.reply === 'string' ? r.reply : '',
     latency_ms: num(r.latency_ms),
-    confidence: num(r.confidence),
+    confidence: score(r.confidence),
     flags: strings(r.flags),
     matched_signals: strings(r.matched_signals),
     client_ip_hash: typeof r.client_ip_hash === 'string' ? r.client_ip_hash : null,
   }))
+}
+
+export async function scanDocument(text) {
+  const { data } = await client.post('/guard/document', { text })
+  if (!Array.isArray(data?.findings)) throw new MalformedResponseError('/guard/document', data)
+  return requireShape(data, '/guard/document', { sections: 'number', latency_ms: 'number' })
 }
 
 export async function getHealth() {
@@ -280,7 +289,7 @@ export function describeError(error) {
         : `Gateway error (${status}). Check the backend logs.`
     }
     case 'timeout':
-      return 'The gateway did not answer within 30 s. It may be waking up; try again.'
+      return 'The gateway did not answer within 85 s. It may be waking up; try again.'
     case 'offline':
       return `Gateway unreachable at ${API_BASE_URL}. Start the FastAPI server and try again.`
     default: {

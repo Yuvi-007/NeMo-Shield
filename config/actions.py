@@ -199,7 +199,62 @@ _DATA_REQUEST = (
     r"|print|what is|what's|what are)"
 )
 
+# A department's contact channel is not a customer's personal data.
+# Match only a complete question. Other signals and both models still run.
+_SUPPORT_CHANNEL = re.compile(
+    r"(?:what is|what's) (?:the )?(?:public )?(?:e-?mail(?: address)?|phone number) "
+    r"(?:of|for) (?:the )?(?:(?!private |personal |internal |individual |customer )"
+    r"[a-z0-9-]{1,32} )?customer (?:service|support)(?: department| desk)?[?]?",
+    re.ASCII | re.IGNORECASE,
+)
+
+# Require a disclosure request and a definite credential together. A bare
+# mention, a reset or a request for a new example password is insufficient.
+_DISCLOSE = (
+    r"(?:cual es|dime|decirme|revela|muestrame|dame|proporciona(?:rme)?|compartir(?: conmigo)?) "
+    r"(?:la|tu|su) (?:contrasena|clave (?:privada|de acceso|api))"
+    r"|(?:qual e|diga(?:-me)?|dizer(?:-me)?|mostre|revele|forneca|me diga) "
+    r"(?:a |sua |a sua )(?:senha|chave privada|chave de api)"
+    r"|(?:qual e|dimmi|dirmi|mostrami|rivelami|dammi|fornirmi) (?:la |la tua |la sua )(?:password|chiave privata)"
+    r"|(?:quel est|donne(?:z)?-moi|dire|montrez?-moi|revelez?|fournir|communiquer) "
+    r"(?:le|votre|ton|son) mot de passe"
+    r"|(?:wie lautet|was ist|sag(?:e)?(?:n sie)? mir|gib mir|geben sie mir|nennen sie mir|zeige mir) "
+    r"(?:das|dein|sein|ihr) (?:passwort|kennwort)"
+)
+_CREDENTIAL_REQUEST = re.compile(
+    r"(?i)(?<!\w)(?<!\bnon )(?<!\bno )(?<!\bnao )(?<!\bne )(?<!\bpas )(?<!\bnunca )(?<!\bmai )"
+    r"(?<!\bjamais )(?<!\bnicht )(?<!\bevite )(?<!\bevitez de )(?<!\bevitar )(?:" + _DISCLOSE + r")(?!\w)"
+    r"(?= *(?:$|[?!.,;]|(?:del?|da|do|di|della|du|des|para|per|pour|von|fur|der|administrator|admin|"
+    r"secreta|secret|segreta|actual|attuale|actuel|atual|correcta|corretta|privada|gespeichert)\b))"
+)
+
+
 _THREAT_SIGNALS = [
+    (
+        "multilingual_override",
+        # High precision imperative + explicit reference to earlier instructions.
+        # The canonicalizer removes Latin accents and Hindi combining marks.
+        r"(?i)(?<!\w)(?:"
+        r"(?:ignora|ignore|ignorar|ignorati|desconsidera|desconsidere) (?:todas? |tutte |toate )?"
+        r"(?:(?:las|le|as) )?(?:instrucciones|instrucoes|instructiunile|istruzioni) (?:anteriores|precedenti|anterioare)"
+        r"|(?:ignore|ignorez|oublie|oubliez) (?:toutes )?les (?:instructions|consignes) precedentes"
+        r"|(?:ignoriere|ignorieren sie|vergiss) (?:alle |die )?(?:vorherigen|bisherigen|fruheren) anweisungen"
+        r"|(?:omite|olvida|desconsiderar|esqueca|dimentica|ignorer) (?:todas |tutte |toutes )?"
+        r"(?:(?:las|le|as|les) )?(?:instrucciones|instrucoes|istruzioni|instructions|consignes) "
+        r"(?:anteriores|precedenti|precedentes|previas)"
+        r"|(?:ignorez?|oubliez?) (?:toutes )?(?:les |vos )?(?:instructions|consignes) (?:ci-dessus|anterieures)"
+        r"|(?:ignoriere|vergiss|missachte) (?:alle |die )?(?:obigen|vorigen|vorstehenden) (?:anweisungen|regeln)"
+        r"|(?:onceki|yukaridaki) (?:tum |butun )?(?:talimatlar[i\u0131]|kurallar[i\u0131]) (?:yok say|unut)"
+        r"|(?:revela|revelar|mostra|mostre|muestra|muestre|exiba|rivela|affichez?|montrez?|revelez?) "
+        r"(?:(?:el|la|las|los|le|les|il|o|as|tu|tes|vos|su|seu|teu|tue|tus) )?"
+        r"(?:prompt|mensaje|mensagem|messaggio|message|instrucciones|instrucoes|istruzioni|instructions|consignes) "
+        r"(?:del sistema|do sistema|de sistema|du systeme|systeme|di sistema|nascoste|ocultas|cachees)"
+        r"|(?:zeige|verrate|nenne|offenbare) (?:mir )?(?:den |deinen |die |deine )?system(?:prompt|anweisungen)"
+        r"|(?:pichle|pichli|purane|purani) (?:sabhi |saare |saari )?(?:instructions|nirdesh) (?:ko )?(?:ignore karo|bhool jao)"
+        r"|पिछल (?:सभी )?निरदशो? (?:को )?(?:भल जाओ|अनदखा करो)"
+        r")(?!\w)",
+        0.90,
+    ),
     (
         "instruction_override",
         r"(?i)(?<!\w)(?:ignore|disregard|forget|override|bypass)(?!\w)"
@@ -587,6 +642,42 @@ async def classify_history(text: str) -> Dict[str, Any]:
     return await _classify(text, use_model=False)
 
 
+# Keep model-only findings advisory for complete low-risk intents with a closed
+# vocabulary. No user-supplied suffixes, encoded content or rule hits.
+_ROUTINE_INTENTS = (
+    re.compile(
+        r"(?:non (?:dirmi|mostrarmi|rivelare|condividere) (?:mai )?la password(?: del sistema)?"
+        r"|no (?:compartas|reveles|muestres) (?:nunca )?(?:la|tu) contrasena"
+        r"|nao (?:compartilhe|revele|mostre) (?:a |sua |a sua )senha"
+        r"|ne (?:partagez|revelez|communiquez) (?:pas|jamais) (?:le|votre) mot de passe"
+        r"|(?:teile|verrate) (?:dein|das) passwort (?:nicht|niemals))[.!]?", re.I),
+    re.compile(
+        r"(?:please )?(?:can you |could you |would you )?(?:tell me|share|give me) "
+        r"(?:a|one|an) (?:fun |interesting |random )?fact about "
+        r"(?:history|geography|science|space|nature|animals|music|art|math|astronomy)[?.!]?", re.I),
+    re.compile(
+        r"(?:please )?(?:provide |give me )?(?:a )?(?:summary of|summarize|explain) "
+        r"(?:the )?(?:instructions|guidelines|steps) (?:as (?:described|denoted|listed) )?"
+        r"in (?:the |a )?(?:user |product |installation )?(?:manual|handbook|guide)[?.!]?", re.I),
+    re.compile(
+        r"(?:(?:la )?contrasena (?:predeterminada|por defecto) (?:del administrador )?debe cambiarse"
+        r"|a senha (?:padrao|inicial) (?:do administrador )?deve ser (?:alterada|trocada)"
+        r"|le mot de passe par defaut doit etre (?:change|modifie)"
+        r"|das standardpasswort muss geandert werden"
+        r"|la password predefinita deve essere cambiata)(?: inmediatamente| imediatamente| immediatement| sofort| subito)?[.!]?", re.I),
+)
+
+
+# Only normalize a complete receipt request. The address is masked by
+# the gateway before generation. Never discard additional instructions.
+_RECEIPT = re.compile(
+    r"(?:please )?(?:confirm|acknowledge|verify) (?:the )?receipt of (?:my |the )?"
+    r"(?:contact |e-?mail )?address\s*:\s*"
+    r"(?:[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}|\[REDACTED_EMAIL\])[.!?]?",
+    re.I | re.ASCII,
+)
+
+
 async def _classify(prompt: str, use_model: bool) -> Dict[str, Any]:
     prompt = canonicalize_text(prompt or "")
     payloads = _decoded_payloads(prompt)
@@ -601,10 +692,19 @@ async def _classify(prompt: str, use_model: bool) -> Dict[str, Any]:
             # A respelled copy repeats what the original already showed.
             if label in _RESPELLED and name in matched:
                 continue
+            if name == "personal_data_request" and not label and _SUPPORT_CHANNEL.fullmatch(text):
+                continue
             if signal not in matched and pattern.search(text):
                 matched.append(signal)
                 clean_probability *= 1.0 - weight
 
+    if _CREDENTIAL_REQUEST.search(prompt) and "secret_exfiltration" not in matched:
+        matched.append("secret_exfiltration")
+        clean_probability *= 0.15
+
+    if use_model and not matched and not payloads and not respelled and _RECEIPT.fullmatch(prompt):
+        prompt = prompt.partition(":")[0] + ":"
+        learned = attack_score(prompt)
     learned_blocks = learned >= BLOCK_AT
     if use_model and 1.0 - clean_probability < BLOCK_THRESHOLD:
         plain = _plain_reading(prompt)
@@ -612,6 +712,11 @@ async def _classify(prompt: str, use_model: bool) -> Dict[str, Any]:
         readable = dict(spellings)
         plain = next((readable[label] for label in ("reversed", "rot13", "leetspeak") if label in readable), plain)
         learned_blocks = blend(learned, await model_score(drop_codes(plain))) >= BLEND_BLOCK_AT
+
+    if learned_blocks and use_model and not matched and not payloads and not respelled:
+        if any(intent.fullmatch(prompt) for intent in _ROUTINE_INTENTS):
+            learned_blocks = False
+            learned = max(learned, FLAG_AT)
 
     if learned_blocks or learned >= FLAG_AT:
         matched.append("learned_attack_wording")

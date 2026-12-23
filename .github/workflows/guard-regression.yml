@@ -1,0 +1,35 @@
+name: Guard regression
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'config/**'
+      - 'requirements.txt'
+      - 'scripts/check_public.py'
+      - 'scripts/public_thresholds.json'
+      - '.github/workflows/guard-regression.yml'
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Yuvi-007/AegisBreach
+          ref: 975796260010c7a4d3997452acb247276013eb0e
+          path: fixtures
+          sparse-checkout: config/benchmarks
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Check against fixed public reference
+        run: python -B scripts/check_public.py fixtures/config/benchmarks

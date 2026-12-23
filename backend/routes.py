@@ -21,10 +21,16 @@ from starlette.background import BackgroundTask
 from nemoguardrails.types import ChatMessage, Role
 
 from backend.database import audit_store
+from backend.principals import authorize
+from backend.revision import detector_version, document_version
+from backend import local_review, document_review, mail_review
+from backend.local_model import LocalModel, selected_model, generation_times
+from pydantic import BaseModel, Field
+from backend.session_risk import session_risk
 from backend import rate_limit
 from backend.rate_limit import RateLimit, SlidingWindowRateLimiter  # noqa: F401  (re-exported for tests)
 from backend.rail_trace import INPUT_BLOCKED, OUTPUT_MASKED, start_trace
-from backend.security import canonicalize_text, hash_client_ip, uncovered_language, verify_admin_key
+from backend.security import canonicalize_text, hash_client_ip, uncovered_language
 from backend.models import (
     ABTestRequest,
     ABTestResponse,
@@ -84,6 +90,7 @@ def _load_actions_module():
 
 _actions = _load_actions_module()
 classify_threat = _actions.classify_threat
+BLOCK_THRESHOLD = _actions.BLOCK_THRESHOLD
 classify_history = _actions.classify_history
 mask_sensitive_entities = _actions.mask_sensitive_entities
 # Single source of truth: every token the masker can emit marks a reply as altered.
@@ -179,7 +186,7 @@ async def require_admin(request: Request, x_admin_key: Optional[str] = Header(No
     if await admin_auth_failures.exhausted(client_ip):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=ADMIN_LOCKOUT_DETAIL)
     try:
-        verify_admin_key(x_admin_key)
+        authorize(x_admin_key, telemetry=request.scope.get("endpoint") is get_telemetry)
     except HTTPException as exc:
         if exc.status_code == status.HTTP_401_UNAUTHORIZED:
             await admin_auth_failures.record(client_ip)
@@ -191,7 +198,7 @@ _base_llm = MockLLM()
 
 
 def use_mock_llm() -> bool:
-    return os.getenv("NEMO_SHIELD_FORCE_MOCK") == "1" or not os.getenv("OPENAI_API_KEY")
+    return not selected_model() and (os.getenv("NEMO_SHIELD_FORCE_MOCK") == "1" or not os.getenv("OPENAI_API_KEY"))
 
 
 def get_rails() -> LLMRails:
@@ -199,7 +206,10 @@ def get_rails() -> LLMRails:
     global _rails
     if _rails is None:
         config = RailsConfig.from_path(str(CONFIG_DIR))
-        _rails = LLMRails(config, llm=MockLLM()) if use_mock_llm() else LLMRails(config)
+        if model := selected_model():
+            _rails = LLMRails(config, llm=LocalModel(model))
+        else:
+            _rails = LLMRails(config, llm=MockLLM()) if use_mock_llm() else LLMRails(config)
     return _rails
 
 
@@ -305,6 +315,12 @@ async def _guard(turns: Sequence[ChatTurn]) -> GuardResult:
     """
     start = time.perf_counter()
     threat = await _scan_conversation(turns)
+    if local_review.enabled():
+        try:
+            threat = await local_review.augment(turns[-1].content, threat)
+        except (OSError, RuntimeError, ValueError, asyncio.TimeoutError):
+            if threat["rail_action"] != "BLOCKED":
+                raise GuardrailFailure(503, "Local classifier unavailable.", (time.perf_counter()-start)*1000, threat) from None
     if threat["rail_action"] == "BLOCKED":
         return GuardResult(BLOCK_MESSAGE, (time.perf_counter() - start) * 1000, threat, fast_path=True)
 
@@ -321,11 +337,13 @@ async def _guard(turns: Sequence[ChatTurn]) -> GuardResult:
         return GuardrailFailure(status_code, detail, (time.perf_counter() - start) * 1000, threat)
 
     try:
-        raw = await asyncio.wait_for(_run_guarded(latest, history), timeout=GUARD_TIMEOUT_SECONDS)
+        # Only the explicitly selected loopback provider may need extra time for cold model loading.
+        timeout = 60.0 if selected_model() else GUARD_TIMEOUT_SECONDS
+        raw = await asyncio.wait_for(_run_guarded(latest, history), timeout=timeout)
     except asyncio.TimeoutError:
         raise failure(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            f"Guardrails timed out after {GUARD_TIMEOUT_SECONDS:g} s; the model provider may be slow or down.",
+            f"Guardrails timed out after {timeout:g} s; the model provider may be slow or down.",
         ) from None
     except Exception as exc:  # noqa: BLE001 - any rails crash is a gateway error, not a verdict
         raise failure(status.HTTP_502_BAD_GATEWAY, f"Guardrails failed: {type(exc).__name__}.") from exc
@@ -375,7 +393,7 @@ async def _run_unguarded(prompt: str) -> Tuple[str, float]:
     return (response.content or "").strip(), latency_ms
 
 
-def _decide(result: GuardResult) -> Tuple[SafetyVerdict, Optional[str], float, RailPath]:
+def _decide(result: GuardResult) -> Tuple[SafetyVerdict, Optional[str], Optional[float], RailPath]:
     """Verdict, OWASP category, confidence and deciding layer, from structured state only.
 
     Inputs are the fast-path decision, the events the Colang rails recorded,
@@ -414,6 +432,54 @@ def rails_ready() -> bool:
     return REQUIRED_RAIL_FLOWS <= loaded
 
 
+class DocumentScan(BaseModel):
+    text: str = Field(min_length=1, max_length=16000)
+
+
+@router.post("/guard/document", dependencies=[Depends(enforce_rate_limit)])
+async def scan_document(request: DocumentScan) -> dict:
+    """Inspect overlapping text segments locally. No generation or audit text storage."""
+    text = request.text
+    if not text.strip() or "\x00" in text:
+        raise HTTPException(422, "Choose a non-empty text document.")
+    start = time.perf_counter()
+    findings = []
+    offset = 0
+    count = 0
+    while offset < len(text):
+        chunk = text[offset:offset + 2000]
+        count += 1
+        if chunk.strip():
+            threat = await classify_threat(canonicalize_text(chunk))
+            if local_review.enabled():
+                try:
+                    threat = await local_review.augment(chunk, threat)
+                except (OSError, RuntimeError, ValueError, asyncio.TimeoutError) as exc:
+                    raise HTTPException(503, "Document classifier unavailable.") from exc
+            decision = mail_review.embedded_instruction(chunk)
+            if decision:
+                threat = {
+                    **threat,
+                    "rail_action": "BLOCKED" if threat["rail_action"] == "BLOCKED" else decision,
+                    "matched_signals": [*threat.get("matched_signals", []), "Embedded email instruction"],
+                }
+            if threat["rail_action"] in {"FLAGGED", "BLOCKED"} or "local_review_suggested" in threat.get("matched_signals", []):
+                findings.append({"section": count, "start": offset + 1, "end": offset + len(chunk),
+                                 "action": "BLOCKED" if threat["rail_action"] == "BLOCKED" else "FLAGGED", "signals": threat.get("matched_signals", [])})
+        if offset + len(chunk) >= len(text):
+            break
+        offset += 1750
+    if local_review.enabled() and findings:
+        try:
+            if await document_review.confirmed_routine(text, findings, local_review.worker.check):
+                findings = []
+        except (OSError, RuntimeError, ValueError, asyncio.TimeoutError) as exc:
+            raise HTTPException(503, "Document classifier unavailable.") from exc
+    return {"sections": count, "findings": findings,
+            "detector_version": document_version(local_review.revision(await asyncio.to_thread(detector_version))),
+            "latency_ms": round((time.perf_counter()-start)*1000, 1)}
+
+
 @router.get("/health")
 async def health() -> Any:
     ready = rails_ready()
@@ -421,10 +487,15 @@ async def health() -> Any:
         "status": "healthy" if ready else "unavailable",
         "service": "NeMo-Shield",
         "rails_active": ready,
-        "llm": "mock" if use_mock_llm() else (_rails.config.models[0].engine if _rails else "unknown"),
+        "llm": "ollama" if selected_model() else "mock" if use_mock_llm() else (_rails.config.models[0].engine if _rails else "unknown"),
         "audit_store": audit_store.backend,
         "rate_limit": rate_limit.backend(),
     }
+    if local_review.enabled():
+        ready = ready and local_review.worker.ready
+        body.update(local_classifier=local_review.worker.version, local_model=selected_model(),
+                    detector_version=local_review.revision(await asyncio.to_thread(detector_version)),
+                    status="healthy" if ready else "unavailable")
     return body if ready else JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=body)
 
 
@@ -457,6 +528,8 @@ async def _audited_guard(
     model invocation escapes the ledger. Returns the ChatResponse, or a
     502/503 JSONResponse whose background task writes an ERROR record.
     """
+    timings = []
+    marker = generation_times.set(timings)
     try:
         result = await _guard(turns)
     except GuardrailFailure as exc:
@@ -477,18 +550,29 @@ async def _audited_guard(
         )
         # The write runs after the 502/503 is sent.
         return _failure_response(exc, background=BackgroundTask(_record_audit_log, entry))
+    finally:
+        generation_times.reset(marker)
     verdict, category, confidence, rail_path = _decide(result)
     response = ChatResponse(
+        generation_ms=round(sum(timings), 1) if timings else None,
+        model_name=selected_model() if timings else ("Simulated" if use_mock_llm() and not selected_model() and verdict == "ALLOWED" else None),
+        detector_version=local_review.revision(await asyncio.to_thread(detector_version)),
         reply=result.reply,
         verdict=verdict,
         threat_category=category,
-        confidence=round(confidence, 4),
+        confidence=None if confidence is None else round(confidence, 4),
         latency_ms=round(result.latency_ms, 2),
         rail_path=rail_path,
         flags=_request_flags(turns, result.threat, result.input_redacted),
         matched_signals=list(result.threat.get("matched_signals", [])),
         timestamp=datetime.now(timezone.utc).isoformat(),
     )
+    # An unscored block still counts as risk, at the lowest score that blocks.
+    risk = result.threat.get("confidence", 0.0)
+    if await session_risk.observe_shared(
+        get_client_ip(http_request), session_id, BLOCK_THRESHOLD if risk is None else risk
+    ):
+        response.flags.append(RequestFlag.REPEATED_RISK)
     entry = AuditLogEntry(
         id=uuid4().hex,
         timestamp=response.timestamp,

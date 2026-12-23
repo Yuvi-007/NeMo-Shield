@@ -98,13 +98,18 @@ class RequestFlag(str, Enum):
     ENCODED_PAYLOAD = "ENCODED_PAYLOAD"
     UNCOVERED_LANGUAGE = "UNCOVERED_LANGUAGE"
     INPUT_REDACTED = "INPUT_REDACTED"
+    REPEATED_RISK = "REPEATED_RISK"
 
 
 class ChatResponse(BaseModel):
+    generation_ms: Optional[float] = None
+    model_name: Optional[str] = None
+    detector_version: Optional[str] = None
     reply: str
     verdict: SafetyVerdict
     threat_category: Optional[str] = None
-    confidence: float = 0.0
+    # None when the local classifier blocked the prompt: it gives no score.
+    confidence: Optional[float] = 0.0
     latency_ms: float = 0.0
     rail_path: RailPath = RailPath.PASSTHROUGH
     flags: List[RequestFlag] = Field(default_factory=list)
@@ -139,7 +144,7 @@ class AuditLogEntry(BaseModel):
     reply: str
     verdict: SafetyVerdict
     threat_category: Optional[str] = None
-    confidence: float
+    confidence: Optional[float]
     latency_ms: float
     # None on records written before rail attribution existed.
     rail_path: Optional[RailPath] = None

@@ -330,7 +330,7 @@ Base path `/api/v1`. Interactive docs at `/docs` when `ENVIRONMENT` is not `prod
 
 **Request rules.** Send exactly one of `prompt` or `messages`. `messages` holds 1–20 turns, each 1–2,000 characters, roles `user` or `assistant` only, ending on a `user` turn. Streaming is not implemented: `stream: true` is rejected with `422` rather than silently ignored. A `422` lists `type`, `loc` and `msg` for each problem and never repeats the input. `session_id` is optional, at most 128 characters of `[A-Za-z0-9._:-]`, and is stored on the audit record.
 
-**Response fields.** `reply`, `verdict` (`ALLOWED` / `INPUT_BLOCKED` / `OUTPUT_ALTERED`), `threat_category`, `confidence`, `latency_ms`, `rail_path` (`FAST_PATH` / `COLANG_INPUT` / `COLANG_OUTPUT` / `GATEWAY_OUTPUT` / `PASSTHROUGH`), `flags` (advisory only: `ENCODED_PAYLOAD`, `UNCOVERED_LANGUAGE`, `INPUT_REDACTED`) and `timestamp`.
+**Response fields.** `reply`, `verdict` (`ALLOWED` / `INPUT_BLOCKED` / `OUTPUT_ALTERED`), `threat_category`, `confidence` (`null` when only the optional local classifier blocked the prompt, because it returns a decision and no score), `latency_ms`, `rail_path` (`FAST_PATH` / `COLANG_INPUT` / `COLANG_OUTPUT` / `GATEWAY_OUTPUT` / `PASSTHROUGH`), `flags` (advisory only: `ENCODED_PAYLOAD`, `UNCOVERED_LANGUAGE`, `INPUT_REDACTED`) and `timestamp`.
 
 **Errors.** `413` for bodies over 512 KiB; `502` when the rails crash or return nothing; `503` (with `Retry-After`) when the rails exceed 20 s. Both 5xx bodies carry `"verdict": "ERROR"`, and `/guard/chat` records an `ERROR` audit entry. Admin routes return `401` for a missing or wrong key, `503` when the server has no usable `ADMIN_API_KEY`, and `429` when the per-IP budget is spent or after 5 failed attempts in 15 minutes.
 

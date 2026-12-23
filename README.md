@@ -30,6 +30,12 @@ Every guardrail, verdict and audit record in the live demo is real. It runs on a
 
 ---
 
+## Local evaluation and operational controls
+
+See [the review guide](docs/REVIEW.md) for the offline evaluation, optional local
+Ollama provider, session flags, aggregate-only monitoring key and persistent audit requirement.
+All three configuration options are off by default.
+
 ## Why it exists
 
 | Risk | What NeMo-Shield does |

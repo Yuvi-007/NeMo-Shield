@@ -98,7 +98,7 @@ function Exchange({ exchange, index }) {
             <VerdictChip verdict={response.verdict} title={response.threat_category ?? response.verdict} />
             <RailPathBadge path={response.rail_path} />
             <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
-              {response.latency_ms.toFixed(response.latency_ms < 1 ? 2 : 1)} ms · {(response.confidence * 100).toFixed(0)}%
+              {response.latency_ms.toFixed(response.latency_ms < 1 ? 2 : 1)} ms · {response.confidence === null ? 'no score' : `${(response.confidence * 100).toFixed(0)}%`}
             </span>
             <FlagBadges flags={response.flags} />
           </div>

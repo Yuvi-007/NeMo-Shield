@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { describeError, getHealth, scanDocument } from '../services/api'
+import { useHealth } from '../lib/health'
+import { describeError, scanDocument } from '../services/api'
 import { SIGNALS } from '../lib/flags'
 
 export function Elapsed() {
@@ -12,25 +13,18 @@ export function Elapsed() {
   return <>Running · {seconds.toFixed(1)} s</>
 }
 
+const GATEWAY_STATUS = {
+  checking: 'Checking gateway…',
+  waking: 'Gateway is waking up. Please wait, this can take a few minutes.',
+  offline: 'Gateway unavailable · classifier status unknown',
+}
+
 export function GatewayTools() {
-  const [health, setHealth] = useState()
+  const { status, health } = useHealth()
   const [file, setFile] = useState(null)
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    let closed = false
-    let timer
-    async function refresh() {
-      const data = await getHealth().catch(() => null)
-      if (!closed) {
-        setHealth(data)
-        timer = setTimeout(refresh, 30000)
-      }
-    }
-    refresh()
-    return () => { closed = true; clearTimeout(timer) }
-  }, [])
 
   async function scan() {
     setBusy(true)
@@ -57,7 +51,7 @@ export function GatewayTools() {
   return (
     <section className="glass rounded-2xl border border-line p-5 text-sm">
       <div role="status" className="flex flex-wrap gap-x-6 gap-y-2 break-all text-fg-muted">
-        {!health ? (health === null ? 'Gateway unavailable · classifier status unknown' : 'Checking gateway…') : <>
+        {!health ? GATEWAY_STATUS[status] : <>
           <span>Model <strong className="text-fg">{health.local_model || (health.llm === 'mock' ? 'Simulated' : health.llm)}</strong></span>
           <span>Classifier <strong className="text-accent">{health.rails_active ? 'Active' : 'Unavailable'}</strong> {health.local_classifier}</span>
           {health.detector_version && <span>Detector {health.detector_version}</span>}

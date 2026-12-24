@@ -13,6 +13,8 @@ export function resolveBaseUrl(raw) {
 
 export const API_BASE_URL = resolveBaseUrl(import.meta.env.VITE_API_BASE_URL)
 const BASE_URL_FROM_ENV = Boolean((import.meta.env.VITE_API_BASE_URL || '').trim())
+// A hosted API can be asleep; a local one is either running or not.
+export const API_IS_REMOTE = /^https?:\/\//.test(API_BASE_URL)
 
 if (import.meta.env.PROD && !BASE_URL_FROM_ENV) {
   console.warn('[NeMo-Shield] VITE_API_BASE_URL is not set; API calls go to this origin at /api/v1.')
@@ -256,12 +258,16 @@ export function errorKind(error) {
   if (isAdminDisabled(error)) return 'unconfigured'
   if (status === 422) return 'validation'
   if (isAdminLockout(error)) return 'locked-out'
-  if (status === 429) return 'rate-limited'
+  // Our own limit answers in JSON. A bare 429 is the host refusing to wake the API.
+  if (status === 429) return typeof error.response.data?.detail === 'string' ? 'rate-limited' : 'waking'
   if (status >= 500) return 'server'
   if (error?.code === 'ECONNABORTED') return 'timeout'
   if (error?.request && !error?.response) return 'offline'
   return 'unknown'
 }
+
+const WAKING_MESSAGE =
+  'The gateway is not answering. It sleeps when nobody uses it, so it may be waking up. Please wait a minute or two, then try again.'
 
 export function describeError(error) {
   const status = error?.response?.status
@@ -280,18 +286,20 @@ export function describeError(error) {
       return `Admin access locked (429) after ${ADMIN_LOCKOUT_FAILURES} failed key attempts from this IP. Even the correct key is refused until ${ADMIN_LOCKOUT_MINUTES} minutes after the first failure.`
     case 'rate-limited':
       return 'Rate limit exceeded (60 requests/min). Wait a minute and try again.'
+    case 'waking':
+      return WAKING_MESSAGE
     case 'server': {
       // Rails failures (502/503 with verdict ERROR) carry their own explanation.
       const detail = error?.response?.data?.detail
       if (typeof detail === 'string' && error?.response?.data?.verdict === 'ERROR') return `${detail} (${status})`
       return status === 503
-        ? 'Gateway temporarily unavailable (503). A sleeping free-tier host can take ~30 s to wake; retry shortly.'
+        ? WAKING_MESSAGE
         : `Gateway error (${status}). Check the backend logs.`
     }
     case 'timeout':
       return 'The gateway did not answer within 85 s. It may be waking up; try again.'
     case 'offline':
-      return `Gateway unreachable at ${API_BASE_URL}. Start the FastAPI server and try again.`
+      return API_IS_REMOTE ? WAKING_MESSAGE : `Gateway unreachable at ${API_BASE_URL}. Start the FastAPI server and try again.`
     default: {
       const detail = error?.response?.data?.detail
       if (typeof detail === 'string') return detail

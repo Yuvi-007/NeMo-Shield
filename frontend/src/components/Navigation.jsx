@@ -3,7 +3,8 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { onOpenAdminKey } from '../lib/adminAccess'
 import { Link, usePath } from '../lib/router'
 import { FEATURES } from '../routes'
-import { getAdminKey, getAuthStatus, getHealth, setAdminKey, subscribeAuthStatus } from '../services/api'
+import { useHealth } from '../lib/health'
+import { getAdminKey, getAuthStatus, setAdminKey, subscribeAuthStatus } from '../services/api'
 import { getThemePreference, setThemePreference, subscribeTheme } from '../theme'
 import { ADMIN_KEY_INPUT_ID } from './Toaster'
 
@@ -238,28 +239,17 @@ function AdminAccess() {
 }
 
 function HealthBadge() {
-  const [online, setOnline] = useState(null)
-
-  useEffect(() => {
-    let cancelled = false
-    const check = () =>
-      getHealth()
-        .then((h) => !cancelled && setOnline(h?.status === 'healthy'))
-        .catch(() => !cancelled && setOnline(false))
-    check()
-    const id = setInterval(check, 15000)
-    return () => {
-      cancelled = true
-      clearInterval(id)
-    }
-  }, [])
+  const { status: api } = useHealth()
+  const online = api === 'online'
 
   const status =
-    online === null
+    api === 'checking'
       ? { text: 'Checking', dot: 'bg-fg-muted', ring: 'ring-fg-subtle/30 text-fg-3', hint: 'Checking whether the NeMo-Shield API is reachable' }
       : online
         ? { text: 'Online', dot: 'bg-ok', ring: 'ring-ok/30 text-ok-fg', hint: 'The NeMo-Shield API is up and the guardrails are loaded' }
-        : { text: 'Offline', dot: 'bg-danger', ring: 'ring-danger/30 text-danger-fg', hint: 'The NeMo-Shield API cannot be reached right now' }
+        : api === 'waking'
+          ? { text: 'Waking up', dot: 'bg-warn', ring: 'ring-warn/30 text-warn-fg', hint: 'The NeMo-Shield API sleeps when nobody uses it. Please wait, it can take a few minutes to wake up' }
+          : { text: 'Offline', dot: 'bg-danger', ring: 'ring-danger/30 text-danger-fg', hint: 'The NeMo-Shield API cannot be reached right now' }
 
   return (
     <span

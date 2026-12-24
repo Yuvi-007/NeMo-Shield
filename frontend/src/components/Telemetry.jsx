@@ -101,13 +101,14 @@ export default function Telemetry() {
   useEffect(() => onAdminKeyChange(refresh), [refresh])
 
   // Live mode: 4 requests/min while the tab is visible, well inside the 60/min per-IP budget.
+  // The timer restarts after each load, so slow answers never pile up.
   useEffect(() => {
-    if (!live) return undefined
+    if (!live || loading) return undefined
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') refresh()
     }, LIVE_INTERVAL_MS)
     return () => clearInterval(id)
-  }, [live, refresh])
+  }, [live, loading, refresh])
 
   const total = data?.total_requests ?? 0
   const cleanPct = total ? (data.clean_requests / total) * 100 : 0

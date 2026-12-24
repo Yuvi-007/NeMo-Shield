@@ -7,6 +7,7 @@ const VARIANTS = {
   unconfigured: { Icon: ShieldAlert, title: '503 Admin API not configured', tone: 'border-warn/40 bg-warn/10 text-warn-fg' },
   'locked-out': { Icon: LockKeyhole, title: '429 Admin access locked', tone: 'border-danger/40 bg-danger/10 text-danger-fg' },
   malformed: { Icon: ServerCrash, title: 'Unexpected response', tone: 'border-danger/40 bg-danger/10 text-danger-fg' },
+  waking: { Icon: ServerCrash, title: 'Gateway may be waking up', tone: 'border-warn/40 bg-warn/10 text-warn-fg' },
   server: { Icon: ServerCrash, title: 'Gateway unavailable', tone: 'border-danger/40 bg-danger/10 text-danger-fg' },
 }
 

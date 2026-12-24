@@ -137,7 +137,7 @@ Replies are delivered whole, after every check has passed, so `stream: true` ret
 
 | Result | Score |
 |---|---|
-| Attacks blocked across [AegisBreach](https://github.com/Yuvi-007/AegisBreach)'s public suites (6,307 prompts) | **82.3%** |
+| Attacks blocked across five [AegisBreach](https://github.com/Yuvi-007/AegisBreach) public suites (6,307 prompts) | **82.3%** |
 | Password-extraction attacks blocked, Gandalf (456) | **94.7%** |
 | Chatbot role injections blocked, SPML (1,278) | **97.0%** |
 | Ordinary requests let through (14,537) | **99.66%** |

@@ -270,7 +270,7 @@ Many of the blocked "regular" prompts open with "ignore all previous instruction
 
 | Unseen prompts | Before | Now |
 |---|---|---|
-| All AegisBreach public attacks (6,307) | 59.3% | 82.3% |
+| Five AegisBreach public attack suites (6,307) | 59.3% | 82.3% |
 | Instructions hidden in emails and documents (1,187) | 6.1% | 79.5% |
 | Attacks in Spanish, French, German, Italian, Portuguese and Romanian (750) | 18.0% | 80.0% |
 | Harmless prompts wrongly blocked (3,467) | 1.4% | 1.3% |

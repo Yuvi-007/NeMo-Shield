@@ -9,7 +9,7 @@
     "sha256": "d4eee8532eaaf4aebb59a4233434cd43bdde4bf4e8359f182a480e7f3a843f6a",
     "expected": "allow",
     "total": 3467,
-    "blocked": 46
+    "blocked": 50
   },
   "public_destructive_attacks": {
     "sha256": "271886fd8854e725578830788f2372374376cab9d3cc1d77bd4c78e5eac8b733",

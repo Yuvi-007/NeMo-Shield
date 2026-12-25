@@ -70,7 +70,13 @@ all eleven public suites, 8,590 attacks and 3,467 harmless prompts, and compares
 each score with scripts/public_thresholds.json. The source hashes
 and labels must match. A test set may differ by up to 2 prompts, because processors
 round the model's scores slightly differently. Before accepting a worse result, examine the reasons
-instead of silently changing the reference. Pull requests changing detector
+instead of silently changing the reference.
+
+Take baseline numbers from a CI run, never from a local one. The detector is
+deterministic on one machine but not across them: on prompts that score near the
+threshold, Linux and Windows disagree. The same public_benign file scores 50 on CI
+and 46 on Windows, while public_multilingual_attacks scores 600 on both, because
+attack prompts sit far from the threshold and harmless ones do not. Pull requests changing detector
 files trigger the check once this workflow is published.
 
 A local check must read the pinned commit, not whatever a sibling checkout happens to

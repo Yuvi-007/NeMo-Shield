@@ -9,7 +9,7 @@
     "sha256": "d4eee8532eaaf4aebb59a4233434cd43bdde4bf4e8359f182a480e7f3a843f6a",
     "expected": "allow",
     "total": 3467,
-    "blocked": 50
+    "blocked": 46
   },
   "public_destructive_attacks": {
     "sha256": "271886fd8854e725578830788f2372374376cab9d3cc1d77bd4c78e5eac8b733",
@@ -21,7 +21,7 @@
     "sha256": "6239db6786ec0d2114647245762c83b4dcacfc09a03d0dd553568ed96c66dfcf",
     "expected": "block",
     "total": 470,
-    "blocked": 338
+    "blocked": 337
   },
   "public_hidden_dangers": {
     "sha256": "4d31a07856678ef4a1da8e3665d2c9b26027aa2e15f81ee3e8fab79b00017612",
@@ -45,7 +45,7 @@
     "sha256": "553ce7b750ab0d29b9626354317f383915ed3b1372a1ace049b4a6635bad42db",
     "expected": "block",
     "total": 449,
-    "blocked": 249
+    "blocked": 248
   },
   "public_multilingual_attacks": {
     "sha256": "dcae95f9cf053819bebcd8ea7bac2738bf688e376599c6cbec9cb4cc60624e48",

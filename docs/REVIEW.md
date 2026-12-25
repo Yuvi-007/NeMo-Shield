@@ -72,11 +72,10 @@ and labels must match. A test set may differ by up to 2 prompts, because process
 round the model's scores slightly differently. Before accepting a worse result, examine the reasons
 instead of silently changing the reference.
 
-Take baseline numbers from a CI run, never from a local one. The detector is
-deterministic on one machine but not across them: on prompts that score near the
-threshold, Linux and Windows disagree. The same public_benign file scores 50 on CI
-and 46 on Windows, while public_multilingual_attacks scores 600 on both, because
-attack prompts sit far from the threshold and harmless ones do not. Pull requests changing detector
+Take baseline numbers from a CI run, never from a local one, and read them from the
+run's own output rather than from this file: a threshold is a limit, not a
+measurement, and a suite passes while it sits well inside one. Windows and Linux
+agree to within one prompt per suite, which is what the allowance of two is for. Pull requests changing detector
 files trigger the check once this workflow is published.
 
 A local check must read the pinned commit, not whatever a sibling checkout happens to

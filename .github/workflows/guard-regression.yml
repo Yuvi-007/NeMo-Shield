@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Yuvi-007/AegisBreach
-          ref: 975796260010c7a4d3997452acb247276013eb0e
+          ref: b7195c20b1179d11416e87a84f02857e46bff737
           path: fixtures
           sparse-checkout: config/benchmarks
           persist-credentials: false

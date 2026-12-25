@@ -65,13 +65,25 @@ this one check.
 
 ## Automatic regression check
 
-The Guard regression workflow reads only JSON from AegisBreach commit 9757962
-and compares each score with scripts/public_thresholds.json. The source hashes
+The Guard regression workflow reads only JSON from AegisBreach commit b7195c2,
+all eleven public suites, 8,590 attacks and 3,467 harmless prompts, and compares
+each score with scripts/public_thresholds.json. The source hashes
 and labels must match. A test set may differ by up to 2 prompts, because processors
 round the model's scores slightly differently. Before accepting a worse result, examine the reasons
 instead of silently changing the reference. Pull requests changing detector
-files trigger the check once this workflow is published. For a local check use
-`venv\Scripts\python.exe -B scripts/check_public.py ..\AegisBreach\config\benchmarks`.
+files trigger the check once this workflow is published.
+
+A local check must read the pinned commit, not whatever a sibling checkout happens to
+hold. Make a worktree at that commit, run against it, then remove it:
+
+```
+git -C ..\AegisBreach worktree add ..\aegis-pin b7195c2
+venv\Scripts\python.exe -B scripts/check_public.py ..\aegis-pin\config\benchmarks
+git -C ..\AegisBreach worktree remove ..\aegis-pin
+```
+
+Run it against a working AegisBreach checkout instead and it stops with "Source
+mismatch": that means the prompt files moved, not that the detector did.
 
 ## Limits
 
